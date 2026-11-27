@@ -1,7 +1,0 @@
-ET no-beta0 placeholder disabled by default; if enabled, display only, never diagnostics, contrasts, or LOO.
-Population median = transformed hierarchical location; intervals are posterior equal-tail 95% CrI.
-Ratio = ratio of population medians, not median of individual ratios.
-LOO is trial-level; comparisons assume matching observation order where not verified.
-R-hat <= 1.01, bulk/tail ESS >= 400, zero divergences and treedepth hits, E-BFMI >= .3 are screening criteria.
-Fixed rho is not an estimated parameter.
-Learning delta is on the original 0–2 scale; two-channel delta is on the 0–1 scale. Interpret reference values in the context of each model.
