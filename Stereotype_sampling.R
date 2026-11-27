@@ -1,647 +1,363 @@
-# ============================================================
-# SHARED 240 ITEMS: PROBABILITY BALANCE + SPATIAL COVERAGE
-# Base R only. Run the whole script; choose the ORIGINAL CSV.
-# Optional command line: Rscript this_script.R input.csv output_folder
-# ============================================================
-# HARD RULES:
-# 24 items per 5-percentage-point probability range, 25-75% inclusive.
-# Adjective <=10; occupation <=10; pair <=4 appearances.
-# Each pair appears at most once in each low/high combination.
-# LOW = score <50; HIGH = score >=50. Different repeats use different adjectives.
-# SOFT SPATIAL GOAL:
-# Within each probability range, favour least-used eligible 10x10 score cells.
-# This encourages spatial coverage; it does NOT guarantee equal quadrant counts,
-# all four combinations for a pair, or every dot size in every location.
-# Existing selections are verified and reused, never silently redrawn.
 
-seed <- 20261029L
-max_adjective_appearances <- 10L
-max_occupation_appearances <- 10L
-max_pair_appearances <- 4L
-max_sampling_attempts <- 10000L
-items_per_range <- 24L
-low_high_cutoff <- 50
-grid_width <- 10
-algorithm_version <- "spatial_cells_v1"
-excluded_groups <- c("sixteen year old", "hippy", "environmental activist")
+# ============================================================
+# RANDOM SAMPLING: 240 UNIQUE OCCUPATION PAIRS
+# ============================================================
+# Run in RStudio using Source.
+# Select the ORIGINAL database CSV when prompted.
+#
+# Each selected item has:
+#   - One unique occupation pair
+#   - One adjective
+#   - Prior probability of occupation A between 25% and 75%
+#
+# No matching of adjectives or four-profile structure.
+# ============================================================
+
 args <- commandArgs(trailingOnly = TRUE)
-output_dir <- if (length(args) >= 2L) args[2] else file.path(
-  path.expand("~"), "Desktop", "stereotype_spatial_25_75_pairmax4_v1")
-experiment_file <- file.path(output_dir, "experiment_items_240.csv")
-record_file <- file.path(output_dir, "original_selection_record.rds")
-probability_breaks <- seq(25, 75, by = 5) / 100
-range_labels <- c("25-<30%", "30-<35%", "35-<40%", "40-<45%", "45-<50%",
-                  "50-<55%", "55-<60%", "60-<65%", "65-<70%", "70-75%")
-region_labels <- c("A low / B low", "A low / B high",
-                   "A high / B low", "A high / B high")
-n_items <- items_per_range * length(range_labels)
-stopifnot(n_items == 240L, 100 %% grid_width == 0,
-          low_high_cutoff > 0, low_high_cutoff < 100)
-n_axis <- as.integer(100 / grid_width)
-n_cells <- n_axis^2L
-pick_one <- function(x) x[sample.int(length(x), 1L)]
 
-get_range <- function(p) {
-  # Reject outside limits BEFORE rounding; rounding only stabilises bin edges.
-  valid <- is.finite(p) & p >= .25 & p <= .75
-  bin <- findInterval(round(p, 12), probability_breaks, rightmost.closed = TRUE)
-  bin[!valid] <- NA_integer_
-  factor(bin, levels = seq_along(range_labels), labels = range_labels)
-}
-score_cell <- function(x) pmin(n_axis, floor(x / grid_width) + 1L)
+input <- if (length(args)) args[1] else file.choose()
 
-# ============================================================
-# 1. READ, CLEAN AND IDENTIFY ITEMS
-# ============================================================
-message("Choose the ORIGINAL base_rate_database CSV.")
-source_file <- if (length(args)) args[1] else file.choose()
-raw <- read.csv(source_file, stringsAsFactors = FALSE, check.names = FALSE)
-required <- c("group1", "group2", "adjective", "score1_gpt4", "score2_gpt4")
-if (!all(required %in% names(raw))) stop("Missing columns: ",
-                                         paste(setdiff(required, names(raw)), collapse = ", "))
-raw$database_row <- seq_len(nrow(raw))
-for (column in c("group1", "group2", "adjective"))
-  raw[[column]] <- trimws(as.character(raw[[column]]))
-for (column in c("score1_gpt4", "score2_gpt4"))
-  raw[[column]] <- suppressWarnings(as.numeric(raw[[column]]))
-valid <- with(raw, !is.na(group1) & nzchar(group1) & !is.na(group2) & nzchar(group2) &
-                !is.na(adjective) & nzchar(adjective) & group1 != group2 &
-                is.finite(score1_gpt4) & is.finite(score2_gpt4) &
-                score1_gpt4 > 0 & score1_gpt4 <= 100 & score2_gpt4 > 0 & score2_gpt4 <= 100)
-valid[is.na(valid)] <- FALSE
-excluded <- tolower(raw$group1) %in% excluded_groups |
-  tolower(raw$group2) %in% excluded_groups
-database <- raw[valid & !excluded, ]
-if (!nrow(database)) stop("No eligible source rows.")
-occupation_order <- sort(unique(c(database$group1, database$group2)), method = "radix")
-first_is_A <- match(database$group1, occupation_order) <
-  match(database$group2, occupation_order)
-database$occupation_A <- ifelse(first_is_A, database$group1, database$group2)
-database$occupation_B <- ifelse(first_is_A, database$group2, database$group1)
-database$score_A <- ifelse(first_is_A, database$score1_gpt4, database$score2_gpt4)
-database$score_B <- ifelse(first_is_A, database$score2_gpt4, database$score1_gpt4)
-database$occupation_pair <- paste(database$occupation_A, database$occupation_B, sep = " / ")
-item_columns <- c("occupation_A", "occupation_B", "adjective")
-if (anyDuplicated(database[item_columns])) stop("Duplicate pair-adjective items in source.")
-database$population_base_rate_A <- .50
-database$population_base_rate_B <- .50
-database$probability_A <- with(database, score_A / (score_A + score_B))
-database$probability_B <- 1 - database$probability_A
-database$probability_favoured <- pmax(database$probability_A, database$probability_B)
-database$typicality_difference <- with(database, abs(score_A - score_B))
-database$stereotype_strength <- with(database, abs(log(score_A / score_B)))
-database$probability_range <- get_range(database$probability_A)
-database$typicality_region <- paste(
-  ifelse(database$score_A < low_high_cutoff, "A low", "A high"),
-  ifelse(database$score_B < low_high_cutoff, "B low", "B high"), sep = " / ")
-database$grid_A <- score_cell(database$score_A)
-database$grid_B <- score_cell(database$score_B)
-database$grid_cell <- database$grid_A + n_axis * (database$grid_B - 1L)
-pool <- database[!is.na(database$probability_range), ]
-available_counts <- table(pool$probability_range)
-if (any(available_counts < items_per_range)) {
-  print(available_counts); stop("A probability range has fewer than 24 items.")
-}
-filter_summary <- data.frame(stage = c("Original database", "Invalid rows excluded",
-                                       "Valid excluded labels", "Eligible inventory", "Outside 25-75%", "Sampling pool"),
-                             rows = c(nrow(raw), sum(!valid), sum(valid & excluded), nrow(database),
-                                      sum(is.na(database$probability_range)), nrow(pool)))
-
-# Stable integer identities; do not rely on concatenated names for constraints.
-oa <- match(pool$occupation_A, occupation_order)
-ob <- match(pool$occupation_B, occupation_order)
-adj <- match(pool$adjective, unique(pool$adjective))
-pair_key <- paste(oa, ob, sep = ":")
-pair <- match(pair_key, unique(pair_key))
-region <- match(pool$typicality_region, region_labels)
-pair_region <- (pair - 1L) * 4L + region
-range_id <- as.integer(pool$probability_range)
-cell_range <- pool$grid_cell + n_cells * (range_id - 1L)
-range_indices <- lapply(seq_along(range_labels), function(k) which(range_id == k))
-capacity <- function(ids, cap) sum(pmin(table(ids), cap))
-if (capacity(adj, max_adjective_appearances) < n_items)
-  stop("Insufficient adjective capacity.")
-if (capacity(c(oa, ob), max_occupation_appearances) < 2L * n_items)
-  stop("Insufficient occupation capacity: need 480 appearances (at least 48 occupations).")
-pair_region_capacity <- table(pair[!duplicated(pair_region)])
-if (sum(pmin(pair_region_capacity, max_pair_appearances)) < n_items)
-  stop("Insufficient distinct pair-region capacity under the pair cap.")
-for (ii in range_indices) {
-  if (length(unique(pair_region[ii])) < items_per_range ||
-      capacity(adj[ii], max_adjective_appearances) < items_per_range ||
-      capacity(c(oa[ii], ob[ii]), max_occupation_appearances) < 2L * items_per_range)
-    stop("A range fails a necessary capacity check.")
-}
-
-# ============================================================
-# 2. SELECT ONCE OR REUSE, KEEPING THE ORIGINAL DRAW RECORD
-# ============================================================
-export_columns <- c("item_id", "database_row", "occupation_pair", "occupation_A",
-                    "occupation_B", "adjective", "score_A", "score_B", "typicality_difference",
-                    "stereotype_strength", "population_base_rate_A", "population_base_rate_B",
-                    "probability_A", "probability_B", "probability_favoured", "probability_range",
-                    "typicality_region", "grid_A", "grid_B", "grid_cell")
-settings <- list(algorithm = algorithm_version, seed = seed, items_per_range = items_per_range,
-                 adjective_cap = max_adjective_appearances, occupation_cap = max_occupation_appearances,
-                 pair_cap = max_pair_appearances, cutoff = low_high_cutoff, grid_width = grid_width,
-                 excluded_groups = excluded_groups, breaks = probability_breaks,
-                 max_sampling_attempts = max_sampling_attempts)
-source_md5 <- unname(tools::md5sum(source_file))
-reuse_existing <- file.exists(experiment_file)
-if (reuse_existing) {
-  if (!file.exists(record_file)) stop("Missing original selection record; use a new output folder.")
-  record <- readRDS(record_file)
-  if (!identical(record$settings, settings) || !identical(record$source_md5, source_md5))
-    stop("Source or settings changed. Use a NEW output folder; existing selection preserved.")
-  selected_items <- read.csv(experiment_file, stringsAsFactors = FALSE, check.names = FALSE)
-  if (!all(export_columns %in% names(selected_items))) stop("Saved CSV has missing columns.")
-  message("Reusing and verifying the existing selection; no new draw.")
+out <- if (length(args) >= 2) {
+  args[2]
 } else {
-  if (file.exists(record_file)) stop("Draw record exists without CSV. Use a new output folder.")
-  RNGkind("Mersenne-Twister", "Inversion", "Rejection")
-  set.seed(seed)
-  slots <- rep(seq_along(range_labels), each = items_per_range)
-  accepted <- FALSE
-  for (sampling_attempt in seq_len(max_sampling_attempts)) {
-    adj_use <- integer(max(adj)); occ_use <- integer(length(occupation_order))
-    pair_use <- integer(max(pair)); region_used <- logical(max(pair_region))
-    cell_use <- integer(n_cells * length(range_labels))
-    used <- logical(nrow(pool)); selected_indices <- integer(n_items)
-    slot_order <- slots[sample.int(length(slots))]
-    completed <- TRUE
-    for (position in seq_along(slot_order)) {
-      ii <- range_indices[[slot_order[position]]]
-      eligible <- ii[!used[ii] & !region_used[pair_region[ii]] &
-                       adj_use[adj[ii]] < max_adjective_appearances &
-                       occ_use[oa[ii]] < max_occupation_appearances &
-                       occ_use[ob[ii]] < max_occupation_appearances &
-                       pair_use[pair[ii]] < max_pair_appearances]
-      if (!length(eligible)) { completed <- FALSE; break }
-      # First draw a CELL uniformly among least-used eligible cells in this range.
-      # Then draw an ITEM uniformly within that cell. Dense cells get no extra votes.
-      cells <- unique(cell_range[eligible])
-      cells <- cells[cell_use[cells] == min(cell_use[cells])]
-      chosen_cell <- pick_one(cells)
-      chosen <- pick_one(eligible[cell_range[eligible] == chosen_cell])
-      selected_indices[position] <- chosen
-      used[chosen] <- TRUE
-      region_used[pair_region[chosen]] <- TRUE
-      adj_use[adj[chosen]] <- adj_use[adj[chosen]] + 1L
-      occ_use[oa[chosen]] <- occ_use[oa[chosen]] + 1L
-      occ_use[ob[chosen]] <- occ_use[ob[chosen]] + 1L
-      pair_use[pair[chosen]] <- pair_use[pair[chosen]] + 1L
-      cell_use[chosen_cell] <- cell_use[chosen_cell] + 1L
-    }
-    if (completed) { accepted <- TRUE; break }
-    if (sampling_attempt %% 100L == 0L) message("Attempts: ", sampling_attempt)
-  }
-  if (!accepted) stop("No valid set found within attempt limit. Nothing saved. ",
-                      "This does not prove infeasibility; no constraints have been relaxed.")
-  selected_items <- pool[selected_indices, ]
-  selected_items <- selected_items[order(selected_items$probability_A,
-                                         selected_items$database_row), ]
-  selected_items$item_id <- sprintf("S%03d", seq_len(nrow(selected_items)))
-  selected_items <- selected_items[export_columns]
-  rownames(selected_items) <- NULL
-  record <- list(settings = settings, source_md5 = source_md5,
-                 accepted_attempt = sampling_attempt, R_version = R.version.string,
-                 RNG = RNGkind(), source_rows = selected_items$database_row)
+  file.path(dirname(input), "sampling_240_unique_pairs")
 }
 
-# ============================================================
-# 3. VERIFY FRESH AND REUSED SELECTIONS BEFORE WRITING ANYTHING
-# ============================================================
-stopifnot(nrow(selected_items) == n_items, !anyNA(selected_items),
-          !anyDuplicated(selected_items$item_id), all(nzchar(selected_items$item_id)),
-          !anyDuplicated(selected_items$database_row), !anyDuplicated(selected_items[item_columns]))
-source_index <- match(selected_items$database_row, database$database_row)
-if (anyNA(source_index)) stop("Selected rows absent from source.")
-source_match <- database[source_index, ]
-for (column in setdiff(export_columns, "item_id")) {
-  a <- selected_items[[column]]; b <- source_match[[column]]
-  correct <- if (is.numeric(b)) is.numeric(a) && all(is.finite(a)) &&
-    all(abs(a - b) < 1e-10) else all(as.character(a) == as.character(b))
-  if (!isTRUE(correct)) stop("Selection/source mismatch: ", column)
-}
-if (!identical(as.integer(selected_items$database_row), as.integer(record$source_rows)))
-  stop("CSV differs from original draw record.")
-selected_items$probability_range <- get_range(selected_items$probability_A)
-selected_counts <- table(selected_items$probability_range)
-selected_pairs <- selected_items[c("occupation_A", "occupation_B")]
-stopifnot(!anyNA(selected_items$probability_range), all(selected_counts == items_per_range),
-          max(table(selected_items$adjective)) <= max_adjective_appearances,
-          max(table(c(selected_items$occupation_A, selected_items$occupation_B))) <= max_occupation_appearances,
-          !anyDuplicated(selected_items[c("occupation_A", "occupation_B", "typicality_region")]))
-# Pair identity from two separate fields, not the display label.
-selected_pair_ids <- match(paste(match(selected_items$occupation_A, occupation_order),
-                                 match(selected_items$occupation_B, occupation_order), sep = ":"), unique(pair_key))
-stopifnot(max(table(selected_pair_ids)) <= max_pair_appearances)
+set.seed(20261102)
 
-# ============================================================
-# 4. DIAGNOSTICS: AVAILABILITY VERSUS ACHIEVED COVERAGE
-# ============================================================
-selection_summary <- data.frame(probability_range = range_labels,
-                                available_items = as.integer(available_counts), selected_items = as.integer(selected_counts))
-probability_summary <- do.call(rbind, lapply(range_labels, function(label) {
-  p <- selected_items$probability_A[selected_items$probability_range == label]
-  data.frame(probability_range = label, n = length(p), minimum = min(p),
-             median = median(p), maximum = max(p))
-}))
-spatial_counts <- function(d) table(
-  grid_cell = factor(d$grid_cell, levels = seq_len(n_cells)),
-  probability_range = factor(d$probability_range, levels = range_labels))
-available_spatial <- spatial_counts(pool)
-selected_spatial <- spatial_counts(selected_items)
-spatial_summary <- expand.grid(grid_cell = seq_len(n_cells),
-                               probability_range = range_labels, stringsAsFactors = FALSE)
-spatial_summary$grid_A <- (spatial_summary$grid_cell - 1L) %% n_axis + 1L
-spatial_summary$grid_B <- (spatial_summary$grid_cell - 1L) %/% n_axis + 1L
-spatial_summary$score_A_lower <- (spatial_summary$grid_A - 1L) * grid_width
-spatial_summary$score_B_lower <- (spatial_summary$grid_B - 1L) * grid_width
-spatial_summary$available_items <- as.integer(available_spatial)
-spatial_summary$selected_items <- as.integer(selected_spatial)
-coverage_summary <- data.frame(probability_range = range_labels,
-                               available_cells = colSums(available_spatial > 0),
-                               selected_cells = colSums(selected_spatial > 0), row.names = NULL)
-region_table <- function(d) table(
-  region = factor(d$typicality_region, levels = region_labels),
-  probability_range = factor(d$probability_range, levels = range_labels))
-pair_summary <- do.call(rbind, lapply(sort(unique(selected_pair_ids)), function(k) {
-  z <- selected_items[selected_pair_ids == k, ]
-  data.frame(occupation_A = z$occupation_A[1], occupation_B = z$occupation_B[1],
-             appearances = nrow(z), regions_present = length(unique(z$typicality_region)),
-             both_low = sum(z$typicality_region == region_labels[1]),
-             A_low_B_high = sum(z$typicality_region == region_labels[2]),
-             A_high_B_low = sum(z$typicality_region == region_labels[3]),
-             both_high = sum(z$typicality_region == region_labels[4]))
-}))
-pair_summary <- pair_summary[order(-pair_summary$appearances), ]
-occupation_details <- rbind(
-  data.frame(item_id = selected_items$item_id, occupation = selected_items$occupation_A,
-             other_occupation = selected_items$occupation_B, adjective = selected_items$adjective,
-             probability = selected_items$probability_A),
-  data.frame(item_id = selected_items$item_id, occupation = selected_items$occupation_B,
-             other_occupation = selected_items$occupation_A, adjective = selected_items$adjective,
-             probability = selected_items$probability_B))
-occupation_details$probability_range <- get_range(occupation_details$probability)
-occupation_coverage <- table(occupation = factor(occupation_details$occupation,
-                                                 levels = occupation_order), probability_range = occupation_details$probability_range)
-occupation_summary <- data.frame(occupation = occupation_order,
-                                 appearances = as.integer(rowSums(occupation_coverage)),
-                                 ranges_present = as.integer(rowSums(occupation_coverage > 0)))
-occupation_summary$minimum_probability <- vapply(occupation_order, function(x) {
-  p <- occupation_details$probability[occupation_details$occupation == x]
-  if (length(p)) min(p) else NA_real_ }, numeric(1))
-occupation_summary$maximum_probability <- vapply(occupation_order, function(x) {
-  p <- occupation_details$probability[occupation_details$occupation == x]
-  if (length(p)) max(p) else NA_real_ }, numeric(1))
-occupation_summary <- occupation_summary[order(-occupation_summary$appearances), ]
-adjective_counts <- sort(table(factor(selected_items$adjective,
-                                      levels = sort(unique(database$adjective)))), decreasing = TRUE)
-adjective_summary <- data.frame(adjective = names(adjective_counts),
-                                appearances = as.integer(adjective_counts))
-stopifnot(sum(occupation_summary$appearances) == 480)
+# ------------------------------------------------------------
+# 1. LOAD DATABASE
+# ------------------------------------------------------------
 
-# Detailed review tables are derived AFTER selection. They never change the draw.
-# Keep the experiment CSV schema stable so existing saved sets can still be reused.
-chosen_item_details <- selected_items
-chosen_item_details$source_group1 <- source_match$group1
-chosen_item_details$source_group2 <- source_match$group2
-chosen_item_details$source_score1_gpt4 <- source_match$score1_gpt4
-chosen_item_details$source_score2_gpt4 <- source_match$score2_gpt4
-chosen_item_details$typicality_A_0_1 <- selected_items$score_A / 100
-chosen_item_details$typicality_B_0_1 <- selected_items$score_B / 100
-chosen_item_details$probability_A_percent <- 100 * selected_items$probability_A
-chosen_item_details$probability_B_percent <- 100 * selected_items$probability_B
-chosen_item_details$probability_favoured_percent <- 100 * selected_items$probability_favoured
-chosen_item_details$score_ratio_A_over_B <- with(selected_items, score_A / score_B)
-chosen_item_details$odds_A_over_B <- with(selected_items, probability_A / probability_B)
-chosen_item_details$signed_log_odds_A <- with(selected_items, log(score_A / score_B))
-chosen_item_details$signed_log_odds_B <- -chosen_item_details$signed_log_odds_A
-chosen_item_details$signed_typicality_difference_A_minus_B <- with(selected_items, score_A - score_B)
-chosen_item_details$mean_typicality <- with(selected_items, (score_A + score_B) / 2)
-chosen_item_details$favoured_occupation <- with(selected_items,
-                                                ifelse(score_A == score_B, "Neither (equal scores)",
-                                                       ifelse(score_A > score_B, occupation_A, occupation_B)))
-chosen_item_details$typicality_level_A <- ifelse(selected_items$score_A < low_high_cutoff, "Low", "High")
-chosen_item_details$typicality_level_B <- ifelse(selected_items$score_B < low_high_cutoff, "Low", "High")
-chosen_item_details$pair_appearances <- as.integer(table(selected_pair_ids)[as.character(selected_pair_ids)])
-chosen_item_details$adjective_appearances <- as.integer(table(selected_items$adjective)[selected_items$adjective])
-occ_counts <- table(c(selected_items$occupation_A, selected_items$occupation_B))
-chosen_item_details$occupation_A_appearances <- as.integer(occ_counts[selected_items$occupation_A])
-chosen_item_details$occupation_B_appearances <- as.integer(occ_counts[selected_items$occupation_B])
-stopifnot(!anyNA(chosen_item_details),
-          all(abs(chosen_item_details$signed_log_odds_A - qlogis(selected_items$probability_A)) < 1e-10),
-          all(abs(abs(chosen_item_details$signed_log_odds_A) - selected_items$stereotype_strength) < 1e-10))
-chosen_pairs_details <- chosen_item_details[order(chosen_item_details$occupation_A,
-                                                  chosen_item_details$occupation_B, match(chosen_item_details$typicality_region, region_labels),
-                                                  chosen_item_details$adjective), ]
-
-# Long format: two rows per item, each expressed for the occupation named in that row.
-# This makes repeated occupations easy to compare across partners and adjectives.
-detail_index <- match(occupation_details$item_id, selected_items$item_id)
-is_A <- occupation_details$occupation == selected_items$occupation_A[detail_index]
-occupation_details$typicality_score <- ifelse(is_A,
-                                              selected_items$score_A[detail_index], selected_items$score_B[detail_index])
-occupation_details$other_occupation_typicality_score <- ifelse(is_A,
-                                                               selected_items$score_B[detail_index], selected_items$score_A[detail_index])
-occupation_details$probability_percent <- 100 * occupation_details$probability
-occupation_details$odds <- occupation_details$probability / (1 - occupation_details$probability)
-occupation_details$signed_log_odds <- qlogis(occupation_details$probability)
-occupation_details$stereotype_strength <- abs(occupation_details$signed_log_odds)
-occupation_details$favoured_status <- ifelse(occupation_details$probability == .5, "Equal scores",
-                                             ifelse(occupation_details$probability > .5, "Favoured", "Not favoured"))
-occupation_details <- occupation_details[order(occupation_details$occupation,
-                                               occupation_details$probability, occupation_details$item_id), ]
-
-# ============================================================
-# 5. PLOTS (ACTUAL SCORE POSITIONS; NO JITTER OR GRID ROUNDING)
-# ============================================================
-dot_size <- function(p) .45 + 1.55 * (p - .50) / .25
-scatter_panel <- function(background, selected, title) {
-  plot(background$score_A / 100, background$score_B / 100,
-       pch = 16, cex = .35, col = adjustcolor("grey45", .10),
-       xlim = c(0, 1), ylim = c(0, 1), asp = 1, xaxs = "i", yaxs = "i",
-       xlab = "Typicality: Job A", ylab = "Typicality: Job B", main = title)
-  abline(v = seq(0, 1, by = grid_width / 100),
-         h = seq(0, 1, by = grid_width / 100), col = "grey90", lty = 3)
-  abline(a = 0, b = 1, lty = 2, col = "grey50")
-  # 25-75% probability wedge: B = 3*A and B = A/3.
-  abline(a = 0, b = 3, col = "orange3", lty = 3)
-  abline(a = 0, b = 1/3, col = "orange3", lty = 3)
-  abline(v = low_high_cutoff / 100, h = low_high_cutoff / 100,
-         col = "grey40", lty = 2)
-  if (nrow(selected)) {
-    ord <- order(selected$probability_favoured)
-    points(selected$score_A[ord] / 100, selected$score_B[ord] / 100, pch = 16,
-           cex = dot_size(selected$probability_favoured[ord]),
-           col = adjustcolor("darkcyan", .65))
-  }
-}
-plot_scatter <- function() {
-  old <- par(no.readonly = TRUE); on.exit(par(old))
-  par(mfrow = c(1, 1), mar = c(4, 4, 4, 1))
-  scatter_panel(database, selected_items, "Selected 240 over full eligible inventory")
-  legend("topleft", title = "Probability of favoured job", legend = c("50%", "60%", "75%"),
-         pch = 16, pt.cex = dot_size(c(.50, .60, .75)), col = "darkcyan", bty = "n", cex = .8)
-}
-plot_distributions <- function() {
-  old <- par(no.readonly = TRUE); on.exit(par(old))
-  par(mfrow = c(1, 2), mar = c(6, 4, 3, 1))
-  hist(database$probability_A, breaks = seq(0, 1, .05), right = FALSE,
-       col = "steelblue", border = "white", main = "Eligible inventory",
-       xlab = "Derived probability of A", xlim = c(0, 1))
-  abline(v = c(.25, .75), lty = 2)
-  barplot(selected_counts, las = 2, cex.names = .75, col = "darkcyan",
-          ylim = c(0, 30), main = "Selected: 24 per range", ylab = "Items")
-}
-split_pages <- function(n, size = 22L) split(seq_len(n), ceiling(seq_len(n) / size))
-plot_count_pages <- function(labels, counts, title) {
-  for (ii in split_pages(length(labels))) {
-    par(mfrow = c(1, 1), mar = c(4, 13, 3, 1))
-    barplot(rev(counts[ii]), names.arg = rev(labels[ii]), horiz = TRUE,
-            las = 1, cex.names = .75, col = "steelblue", xlim = c(0, max(1, counts) + 1),
-            xlab = "Appearances", main = title)
-  }
-}
-plot_all_checks <- function() {
-  plot_distributions(); plot_scatter()
-  # Ten panels let you inspect small and large dots separately by probability.
-  par(mfrow = c(2, 2), mar = c(4, 4, 3, 1))
-  for (label in range_labels) scatter_panel(
-    pool[pool$probability_range == label, ],
-    selected_items[selected_items$probability_range == label, ],
-    paste("Probability A:", label))
-  par(mfrow = c(1, 1), mar = c(5, 4, 3, 1))
-  barplot(t(as.matrix(pair_summary[c("both_low", "A_low_B_high", "A_high_B_low", "both_high")])),
-          col = c("grey65", "skyblue", "orange", "darkcyan"), border = NA,
-          xlab = "Selected occupation pairs", ylab = "Appearances", ylim = c(0, 5),
-          main = "Each pair: at most one adjective per typicality combination",
-          legend.text = region_labels, args.legend = list(x = "topright", cex = .7, bty = "n"))
-  plot_count_pages(occupation_summary$occupation, occupation_summary$appearances, "Occupation repetition")
-  plot_count_pages(adjective_summary$adjective, adjective_summary$appearances, "Adjective repetition")
-  words <- sort(unique(selected_items$adjective))
-  for (ii in split_pages(length(words))) {
-    labels <- rev(words[ii]); z <- selected_items[selected_items$adjective %in% labels, ]
-    par(mar = c(4, 12, 3, 1))
-    plot(z$stereotype_strength, match(z$adjective, labels), pch = 16,
-         col = adjustcolor("darkcyan", .6), yaxt = "n", ylim = c(.5, length(labels) + .5),
-         xlim = c(0, log(3) * 1.05), xlab = "Absolute log score ratio", ylab = "",
-         main = "Adjective-by-strength: one dot per item")
-    axis(2, seq_along(labels), labels, las = 1, cex.axis = .75)
-  }
-  for (ii in split_pages(nrow(occupation_coverage))) {
-    m <- occupation_coverage[rev(ii), , drop = FALSE]
-    par(mar = c(6, 13, 3, 1))
-    # heatmap with explicit rectangles also works for a one-row final page.
-    plot(NA, xlim = c(.5, 10.5), ylim = c(.5, nrow(m) + .5), axes = FALSE,
-         xlab = "Probability range of the named occupation", ylab = "", main = "Occupation coverage")
-    cols <- colorRampPalette(c("white", "steelblue"))(max(occupation_coverage) + 1L)
-    for (i in seq_len(nrow(m))) for (j in seq_len(ncol(m))) {
-      rect(j-.5, i-.5, j+.5, i+.5, col = cols[m[i,j]+1L], border = "grey90")
-      text(j, i, m[i,j], cex = .7)
-    }
-    axis(1, seq_along(range_labels), range_labels, las = 2, cex.axis = .65)
-    axis(2, seq_len(nrow(m)), rownames(m), las = 1, cex.axis = .75)
-  }
-}
-
-# ============================================================
-# 6. SAVE, DOCUMENT AND DISPLAY
-# ============================================================
-dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-save_csv <- function(x, name) write.csv(x, file.path(output_dir, name),
-                                        row.names = FALSE, fileEncoding = "UTF-8")
-if (!reuse_existing) {
-  save_csv(selected_items[export_columns], "experiment_items_240.csv")
-  saveRDS(record, record_file)
-  writeLines(capture.output(str(record)), file.path(output_dir, "original_selection_record.txt"))
-}
-save_csv(filter_summary, "database_filters.csv")
-save_csv(selection_summary, "selection_by_range.csv")
-save_csv(probability_summary, "selected_probability_summary.csv")
-save_csv(spatial_summary, "spatial_cell_availability_and_selection.csv")
-save_csv(coverage_summary, "spatial_coverage_by_probability.csv")
-save_csv(as.data.frame(region_table(pool)), "region_availability_by_probability.csv")
-save_csv(as.data.frame(region_table(selected_items)), "selected_regions_by_probability.csv")
-save_csv(occupation_summary, "occupation_summary.csv")
-save_csv(occupation_details, "occupation_item_details.csv")
-save_csv(as.data.frame(occupation_coverage), "occupation_probability_coverage.csv")
-save_csv(adjective_summary, "adjective_counts.csv")
-save_csv(pair_summary, "pair_region_coverage.csv")
-save_csv(chosen_item_details, "chosen_item_details_240.csv")
-save_csv(chosen_pairs_details, "chosen_items_grouped_by_pair.csv")
-detail_notes <- c(
-  "CHOSEN ITEM DETAILS: COLUMN GUIDE", "",
-  "chosen_item_details_240.csv: one row per selected item, in experiment CSV order.",
-  "chosen_items_grouped_by_pair.csv: identical information, sorted by pair and low/high combination.",
-  "occupation_item_details.csv: two rows per item; values refer to the occupation named in each row.",
-  "These review tables are calculated after selection and do not change which items were chosen.",
-  "A/B follow the alphabetical order used by the selection script; source_group1/source_group2 retain original order.",
-  "score_A, score_B: original GPT typicality scores on the 0-100 scale, aligned to A and B.",
-  "typicality_A_0_1, typicality_B_0_1: those scores divided by 100.",
-  "probability_A, probability_B: derived probabilities on the 0-1 scale; _percent columns multiply by 100.",
-  "probability_A = score_A/(score_A+score_B), using equal population base rates.",
-  "score_ratio_A_over_B = score_A/score_B; odds_A_over_B = probability_A/probability_B.",
-  "With 50/50 base rates these two ratios are equal. Neither ratio is itself a probability.",
-  "signed_log_odds_A = natural log(score_A/score_B) = log(probability_A/probability_B).",
-  "Positive signed_log_odds_A favours A; negative favours B; zero means equal scores.",
-  "signed_log_odds_B has the opposite sign. All logarithms are natural logarithms.",
-  "stereotype_strength = absolute signed log-odds: strength without direction.",
-  "typicality_difference = abs(score_A-score_B); signed_typicality_difference_A_minus_B retains the direction.",
-  "mean_typicality = (score_A+score_B)/2; this distinguishes low/low from high/high with similar ratios.",
-  "favoured_occupation names the occupation with the higher score, or Neither for equal scores.",
-  paste("typicality_level_A/B: Low below", low_high_cutoff, "and High at or above it."),
-  "All appearance counts refer to the selected 240, not the full inventory.",
-  "In the long occupation table, signed_log_odds is positive when the NAMED occupation is favoured.",
-  "Derived probabilities assume scores can serve as likelihoods. They are not measured participant beliefs.")
-writeLines(detail_notes, file.path(output_dir, "chosen_item_column_guide.txt"))
-pdf(file.path(output_dir, "sampling_checks.pdf"), width = 13, height = 9, onefile = TRUE)
-tryCatch(plot_all_checks(), finally = dev.off())
-png(file.path(output_dir, "selected_typicality_scatter.png"), width = 1600, height = 1600, res = 170)
-tryCatch(plot_scatter(), finally = dev.off())
-png(file.path(output_dir, "probability_distributions.png"), width = 1800, height = 800, res = 150)
-tryCatch(plot_distributions(), finally = dev.off())
-methods_note <- c(
-  "SHARED 240-ITEM SET: PROBABILITY BALANCE AND SPATIAL COVERAGE", "",
-  "Each item is an occupation pair plus an adjective. A is alphabetically first (radix order).",
-  "Population base rates are 50/50. Derived probability A = score_A/(score_A+score_B).",
-  "These probabilities assume typicality scores can act as likelihoods; they are not measured participant beliefs.",
-  "Only probabilities in [0.25,0.75] are eligible. Exactly 24 items per 5-percentage-point range.",
-  "Ranges include their lower bound, exclude the upper bound; the last includes 0.75.",
-  "Exactly 0.50 belongs to 50-<55%. Round to 12 decimals for bin assignment only.",
-  paste("Low typicality is below", low_high_cutoff, "; high is at or above it (scores 0-100)."),
-  "The low/high split is an operational design choice, not an empirically validated threshold.",
-  paste("Each score axis uses cells of width", grid_width, "; 100 belongs to the last cell."),
-  "Grid cells classify positions for sampling; actual scores and plotted positions are unchanged.",
-  "Randomise the 240 probability-range slots. At each slot, remove items violating any hard cap.",
-  "Among remaining cells in that probability range, choose uniformly among cells used least so far.",
-  "Then choose uniformly among eligible items in that cell. Restart the entire draw at a dead end.",
-  "Retain the first complete valid set. No constraints are silently relaxed.",
-  "This is spatially balanced sequential selection, not uniform random sampling over items or valid sets.",
-  "Inclusion probabilities are unequal and not estimated here; 24/pool size is not a valid inclusion probability.",
-  "Spatial spread is encouraged, not guaranteed; inspect the range-specific plots and coverage tables.",
-  "Small dots lie near equal scores; larger dots require unequal ratios and cannot occur everywhere.",
-  "The probability cutoff restricts eligible points to A/3 <= B <= 3*A. Largest eligible favoured probability is 75%.",
-  paste("Each adjective <=", max_adjective_appearances, "; each occupation <=", max_occupation_appearances, "."),
-  paste("Each pair <=", max_pair_appearances, "appearances, at most one per low/high combination."),
-  "Pair repeats use different adjectives. Repeats are allowed, not forced; four-region coverage is not guaranteed.",
-  "No equal quadrant quotas or equal counts of pairs repeated 1/2/3/4 times are imposed.",
-  paste("Excluded labels (case-insensitive):", paste(excluded_groups, collapse = ", ")),
-  "Use the same experiment CSV for everyone; randomise presentation separately and enforce adjacency rules there.",
-  "CSV order is for review only. Adviser reports, true occupations and left/right assignment are not generated.",
-  "If using four blocks, assign six items per probability range to each block separately.",
-  "Source and settings must match the original record for reuse. Use a new output folder to change the design.",
-  "Content review and piloting are still needed.",
-  paste("Source MD5:", source_md5), paste("Current R:", R.version.string),
-  paste("Existing selection reused:", reuse_existing))
-writeLines(methods_note, file.path(output_dir, "sampling_method.txt"))
-cat("\nDATABASE FILTERS\n"); print(filter_summary, row.names = FALSE)
-cat("\nPROBABILITY COUNTS\n"); print(selection_summary, row.names = FALSE)
-cat("\nSPATIAL COVERAGE\n"); print(coverage_summary, row.names = FALSE)
-cat("\nSELECTED TYPICALITY COMBINATIONS\n"); print(region_table(selected_items))
-cat("\nPAIR REPETITIONS (number of pairs at each repetition count)\n")
-print(table(factor(pair_summary$appearances, levels = 1:4)))
-cat("\nMaximum occupation count:", max(occupation_summary$appearances),
-    "\nMaximum adjective count:", max(adjective_counts),
-    "\nPairs with all four combinations:", sum(pair_summary$regions_present == 4),
-    "\nExactly neutral items:", sum(abs(selected_items$probability_A - .5) < 1e-12),
-    "\n\nDONE. Experiment CSV:\n", experiment_file,
-    "\nChecks, figures and method note:\n", output_dir, "\n")
-if (interactive()) {
-  View(chosen_item_details); View(chosen_pairs_details); View(pair_summary)
-  if (identical(Sys.info()[["sysname"]], "Darwin") && capabilities("aqua")) {
-    tryCatch({ quartz(width = 9, height = 9); plot_scatter() },
-             error = function(e) message("Open the saved scatter PNG or sampling_checks.pdf."))
-  }
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# ============================================================
-# FULL STEREOTYPE DATABASE: TWO GRAPHS
-# No sampling or simulation. Uses original GPT-4 scores.
-# Requires base R only.
-# ============================================================
-
-# Select base_rate_database(9).csv when asked.
-d <- read.csv(file.choose(), stringsAsFactors = FALSE)
+d <- read.csv(input, stringsAsFactors = FALSE)
 
 needed <- c(
   "group1", "group2", "adjective",
   "score1_gpt4", "score2_gpt4"
 )
 
-if (!all(needed %in% names(d))) {
-  stop("Choose the original base_rate_database CSV.")
+stopifnot(all(needed %in% names(d)))
+
+d$database_row <- seq_len(nrow(d))
+
+for (k in needed[1:3]) {
+  d[[k]] <- trimws(d[[k]])
 }
 
-s1 <- as.numeric(d$score1_gpt4)
-s2 <- as.numeric(d$score2_gpt4)
+# ------------------------------------------------------------
+# 2. CLEAN DATABASE
+# ------------------------------------------------------------
 
-if (any(!is.finite(s1) | !is.finite(s2) |
-        s1 <= 0 | s2 <= 0 |
-        s1 > 100 | s2 > 100)) {
-  stop("Invalid typicality scores in CSV.")
-}
-
-if (any(s1 < s2)) {
-  stop("This script expects the original database with score1 >= score2.")
-}
-
-# Population base rate BEFORE the adjective = 50/50.
-# Probability of group 1 AFTER the adjective:
-p_after <- s1 / (s1 + s2)
-
-# Stereotype strength in log-odds space:
-log_odds <- log(s1 / s2)
-
-# Average of the two original typicality scores:
-mean_score <- (s1 + s2) / 2
-
-
-# ============================================================
-# SAVE LOCATION
-# ============================================================
-
-out <- file.path(
-  path.expand("~"),
-  "Desktop",
-  "stereotype_full_database_graphs"
+exclude <- c(
+  "sixteen year old",
+  "hippy",
+  "environmental activist"
 )
+
+d <- subset(
+  d,
+  complete.cases(d[needed]) &
+    nzchar(group1) &
+    nzchar(group2) &
+    nzchar(adjective) &
+    group1 != group2 &
+    !tolower(group1) %in% exclude &
+    !tolower(group2) %in% exclude &
+    score1_gpt4 > 0 &
+    score1_gpt4 <= 100 &
+    score2_gpt4 > 0 &
+    score2_gpt4 <= 100
+)
+
+# ------------------------------------------------------------
+# 3. STANDARDISE OCCUPATION PAIRS
+# ------------------------------------------------------------
+
+# Alphabetical ordering ensures that A/B and B/A
+# are recognised as the same occupation pair.
+
+jobs <- sort(
+  unique(c(d$group1, d$group2)),
+  method = "radix"
+)
+
+first <- match(d$group1, jobs) < match(d$group2, jobs)
+
+d$occupation_A <- ifelse(first, d$group1, d$group2)
+d$occupation_B <- ifelse(first, d$group2, d$group1)
+
+d$occupation_pair <- paste(
+  d$occupation_A,
+  d$occupation_B,
+  sep = " / "
+)
+
+d$score_A <- ifelse(
+  first, d$score1_gpt4, d$score2_gpt4
+)
+
+d$score_B <- ifelse(
+  first, d$score2_gpt4, d$score1_gpt4
+)
+
+stopifnot(
+  !anyDuplicated(
+    d[c("occupation_A", "occupation_B", "adjective")]
+  )
+)
+
+# ------------------------------------------------------------
+# 4. CALCULATE STEREOTYPE PROBABILITIES
+# ------------------------------------------------------------
+
+d$probability_A <- with(
+  d, score_A / (score_A + score_B)
+)
+
+d$probability_B <- 1 - d$probability_A
+
+d$probability_favoured <- pmax(
+  d$probability_A,
+  d$probability_B
+)
+
+d$log_odds_A <- with(
+  d, log(score_A / score_B)
+)
+
+d$stereotype_strength <- abs(d$log_odds_A)
+
+d$typicality_difference <- abs(
+  d$score_A - d$score_B
+)
+
+d$population_base_rate_A <- 0.5
+d$population_base_rate_B <- 0.5
+
+# ------------------------------------------------------------
+# 5. FILTER TO PRIOR PROBABILITIES 25%-75%
+# ------------------------------------------------------------
+
+d <- d[
+  d$probability_A >= 0.25 &
+    d$probability_A <= 0.75,
+]
+
+breaks <- seq(25, 75, 5)
+
+labels <- c(
+  paste0(head(breaks, -2), "-<", breaks[2:10], "%"),
+  "70-75%"
+)
+
+bin <- function(p) {
+  cut(
+    round(100 * p, 10),
+    breaks = breaks,
+    labels = labels,
+    right = FALSE,
+    include.lowest = TRUE
+  )
+}
+
+# Include exactly 75% in the final interval.
+bin <- function(p) {
+  x <- round(100 * p, 10)
+  x[x == 75] <- 75 - 1e-9
+  
+  cut(
+    x,
+    breaks = breaks,
+    labels = labels,
+    right = FALSE,
+    include.lowest = TRUE
+  )
+}
+
+d$probability_range <- bin(d$probability_A)
+
+# ------------------------------------------------------------
+# 6. RANDOMLY SAMPLE 240 UNIQUE OCCUPATION PAIRS
+# ------------------------------------------------------------
+
+# Group all eligible items by occupation pair.
+pair_groups <- split(
+  seq_len(nrow(d)),
+  d$occupation_pair
+)
+
+n_pairs <- length(pair_groups)
+
+cat("Eligible items:", nrow(d), "\n")
+cat("Eligible unique occupation pairs:", n_pairs, "\n")
+
+if (n_pairs < 240) {
+  stop(
+    paste(
+      "Only", n_pairs,
+      "unique occupation pairs are available.",
+      "Cannot sample 240 unique pairs."
+    )
+  )
+}
+
+# Randomly choose 240 occupation pairs.
+selected_pairs <- sample(
+  names(pair_groups),
+  size = 240,
+  replace = FALSE
+)
+
+# For each pair, randomly select one adjective/item.
+chosen <- vapply(
+  selected_pairs,
+  function(pair) {
+    sample(pair_groups[[pair]], size = 1)
+  },
+  integer(1)
+)
+
+s <- d[chosen, , drop = FALSE]
+
+# Randomise trial order.
+s <- s[sample.int(nrow(s)), , drop = FALSE]
+
+rownames(s) <- NULL
+
+# ------------------------------------------------------------
+# 7. ADD IDENTIFIERS AND TYPICALITY REGIONS
+# ------------------------------------------------------------
+
+s$item_id <- sprintf(
+  "S%03d",
+  seq_len(nrow(s))
+)
+
+s$typicality_region <- paste(
+  ifelse(s$score_A >= 50, "A high", "A low"),
+  ifelse(s$score_B >= 50, "B high", "B low"),
+  sep = " / "
+)
+
+s$grid_A <- pmin(
+  10L, floor(s$score_A / 10) + 1L
+)
+
+s$grid_B <- pmin(
+  10L, floor(s$score_B / 10) + 1L
+)
+
+s$grid_cell <- s$grid_A + 10L * (s$grid_B - 1L)
+
+# ------------------------------------------------------------
+# 8. SELECT OUTPUT COLUMNS
+# ------------------------------------------------------------
+
+s <- s[c(
+  "item_id",
+  "database_row",
+  "occupation_pair",
+  "occupation_A",
+  "occupation_B",
+  "adjective",
+  "score_A",
+  "score_B",
+  "typicality_difference",
+  "log_odds_A",
+  "stereotype_strength",
+  "population_base_rate_A",
+  "population_base_rate_B",
+  "probability_A",
+  "probability_B",
+  "probability_favoured",
+  "probability_range",
+  "typicality_region",
+  "grid_A",
+  "grid_B",
+  "grid_cell"
+)]
+
+# ------------------------------------------------------------
+# 9. CHECK SAMPLE
+# ------------------------------------------------------------
+
+stopifnot(
+  nrow(s) == 240,
+  length(unique(s$occupation_pair)) == 240,
+  all(s$probability_A >= 0.25),
+  all(s$probability_A <= 0.75),
+  !anyNA(s$probability_range)
+)
+
+cat("\nSAMPLING RESULTS\n")
+cat("-----------------------------\n")
+cat("Selected items:", nrow(s), "\n")
+cat(
+  "Unique occupation pairs:",
+  length(unique(s$occupation_pair)), "\n"
+)
+cat(
+  "Unique occupations:",
+  length(unique(c(s$occupation_A, s$occupation_B))), "\n"
+)
+cat(
+  "Unique adjectives:",
+  length(unique(s$adjective)), "\n"
+)
+
+cat("\nPrior probability distribution:\n")
+print(table(s$probability_range))
+
+cat("\nTypicality regions:\n")
+print(table(s$typicality_region))
+
+# ------------------------------------------------------------
+# 10. OCCUPATION-LEVEL DETAILS
+# ------------------------------------------------------------
+
+details <- function(job, other, prob) {
+  data.frame(
+    item_id = s$item_id,
+    occupation = job,
+    other_occupation = other,
+    adjective = s$adjective,
+    probability = prob,
+    probability_range = bin(prob)
+  )
+}
+
+occ <- rbind(
+  details(
+    s$occupation_A,
+    s$occupation_B,
+    s$probability_A
+  ),
+  details(
+    s$occupation_B,
+    s$occupation_A,
+    s$probability_B
+  )
+)
+
+occupation_counts <- sort(
+  table(occ$occupation),
+  decreasing = TRUE
+)
+
+adjective_counts <- sort(
+  table(s$adjective),
+  decreasing = TRUE
+)
+
+cat("\nMost repeated occupations:\n")
+print(head(occupation_counts, 15))
+
+cat("\nMost repeated adjectives:\n")
+print(head(adjective_counts, 15))
+
+# ------------------------------------------------------------
+# 11. SAVE CSV FILES
+# ------------------------------------------------------------
 
 dir.create(
   out,
@@ -649,624 +365,176 @@ dir.create(
   showWarnings = FALSE
 )
 
-
-# ============================================================
-# HELPER FUNCTIONS
-# ============================================================
-
-# Count occupation-pair + adjective combinations
-# in each heat-map cell.
-
-cell_count <- function(x, y, bx, by) {
-  
-  nx <- length(bx) - 1L
-  ny <- length(by) - 1L
-  
-  ix <- findInterval(
-    x, bx,
-    rightmost.closed = TRUE
-  )
-  
-  iy <- findInterval(
-    y, by,
-    rightmost.closed = TRUE
-  )
-  
-  ok <- (
-    ix >= 1 & ix <= nx &
-      iy >= 1 & iy <= ny
-  )
-  
-  matrix(
-    tabulate(
-      ix[ok] + nx * (iy[ok] - 1L),
-      nbins = nx * ny
-    ),
-    nx,
-    ny
-  )
-}
-
-
-# Colour palette
-cols <- colorRampPalette(
-  c(
-    "white",
-    "#d6e8f3",
-    "#77acd0",
-    "#104b81"
-  )
-)(100)
-
-
-# Graph layout:
-# Main graph, colour scale and explanation below.
-
-plot_start <- function() {
-  
-  layout(
-    matrix(c(1, 2, 3, 3), nrow = 2, byrow = TRUE),
-    widths = c(5.6, 0.65),
-    heights = c(4.9, 1.0)
-  )
-  
-  par(
-    mar = c(5.0, 5.3, 6.8, 1.0),
-    mgp = c(2.8, 0.8, 0)
-  )
-}
-
-
-# Colour legend showing the number of combinations.
-
-colour_legend <- function(max_count) {
-  
-  par(mar = c(5.0, 0.5, 6.8, 3.5))
-  
-  yy <- seq(
-    0,
-    max_count,
-    length.out = 100
-  )
-  
-  image(
-    c(0, 1),
-    yy,
-    rbind(sqrt(yy), sqrt(yy)),
-    col = cols,
-    zlim = c(0, sqrt(max_count)),
-    axes = FALSE,
-    xlab = "",
-    ylab = ""
-  )
-  
-  axis(
-    4,
-    at = pretty(c(0, max_count), 5),
-    las = 1,
-    cex.axis = 0.77
-  )
-  
-  mtext(
-    "Weighted number of combinations",
-    side = 4,
-    line = 2.7,
-    cex = 0.85
-  )
-}
-
-
-# Plain-English explanations below each graph.
-
-plot_notes <- function(lines) {
-  
-  par(mar = c(0, 0, 0, 0))
-  plot.new()
-  
-  yy <- seq(
-    0.80,
-    0.18,
-    length.out = length(lines)
-  )
-  
-  for (i in seq_along(lines)) {
-    
-    text(
-      0.5,
-      yy[i],
-      lines[i],
-      cex = 0.92,
-      font = if (i == 1) 2 else 1
-    )
-  }
-}
-
-
-# ============================================================
-# GRAPH 1: TYPICALITY OF BOTH OCCUPATIONS
-# ============================================================
-
-# X-axis = adjective typicality for one occupation.
-# Y-axis = adjective typicality for the other.
-#
-# The diagonal means the two scores are equal.
-# Therefore P(group 1 | adjective) = 50%.
-#
-# Bottom-left = both occupations match weakly.
-# Top-right = both occupations match strongly.
-#
-# The original CSV orders score1 >= score2.
-# Reflect the distribution across the diagonal
-# to display both possible orientations.
-
-bs <- seq(0, 100, by = 5)
-
-mid <- head(bs, -1) + 2.5
-
-m <- cell_count(
-  s1, s2,
-  bs, bs
+write.csv(
+  s,
+  file.path(out, "experiment_items_240.csv"),
+  row.names = FALSE,
+  na = ""
 )
 
-m <- (m + t(m)) / 2
-
-stopifnot(
-  abs(sum(m) - nrow(d)) < 1e-8
+write.csv(
+  occ,
+  file.path(out, "occupation_item_details.csv"),
+  row.names = FALSE
 )
 
+# ------------------------------------------------------------
+# 12. PLOT PROBABILITY DISTRIBUTIONS
+# ------------------------------------------------------------
 
-plot_one <- function() {
+distributions <- function() {
+  par(mfrow = c(1, 2), mar = c(6, 4, 3, 1))
   
-  plot_start()
-  
-  par(
-    mar = c(5.0, 5.3, 6.8, 1.0)
+  hist(
+    d$probability_A,
+    breaks = seq(0, 1, 0.05),
+    col = "steelblue",
+    border = "white",
+    main = "Eligible inventory",
+    xlab = "Derived probability of A",
+    xlim = c(0, 1)
   )
   
-  image(
-    mid,
-    mid,
-    sqrt(m),
-    
-    col = cols,
-    zlim = c(0, sqrt(max(m))),
-    
+  abline(v = c(0.25, 0.75), lty = 2)
+  
+  barplot(
+    table(s$probability_range),
+    las = 2,
+    col = "darkcyan",
+    main = "Randomly selected 240 items",
+    ylab = "Number of items"
+  )
+}
+
+png(
+  file.path(out, "probability_distributions.png"),
+  width = 1800,
+  height = 800,
+  res = 150
+)
+
+distributions()
+invisible(dev.off())
+
+# ------------------------------------------------------------
+# 13. GENERATE SAMPLING CHECKS PDF
+# ------------------------------------------------------------
+
+pdf(
+  file.path(out, "sampling_checks.pdf"),
+  width = 10,
+  height = 7,
+  useDingbats = FALSE
+)
+
+distributions()
+
+# Plot selected items over the entire eligible inventory.
+
+scatter <- function(bg, sel, title) {
+  plot(
+    bg$score_A,
+    bg$score_B,
+    pch = 16,
+    cex = 0.24,
+    col = adjustcolor("grey45", 0.12),
     xlim = c(0, 100),
     ylim = c(0, 100),
-    
-    axes = FALSE,
     asp = 1,
-    
-    xlab = "Typicality score: one occupation (0-100)",
-    
-    ylab = "Typicality score: other occupation (0-100)"
+    xlab = "Typicality of Job A",
+    ylab = "Typicality of Job B",
+    main = title
   )
   
-  axis(
-    1,
-    at = seq(0, 100, 20)
-  )
-  
-  axis(
-    2,
-    at = seq(0, 100, 20)
-  )
-  
-  box()
-  
-  # Red dashed line = equal typicality scores.
-  
-  abline(
-    0, 1,
-    lty = 2,
-    lwd = 2,
-    col = "#b5413c"
-  )
-  
-  title(
-    "1. How strongly does the adjective match each occupation?",
-    line = 4.6
-  )
-  
-  
-  # Two examples present in the original database.
-  #
-  # 10/10: both occupations have low scores.
-  # 91/91: both occupations have high scores.
-  #
-  # Both produce 50/50 after the adjective.
-  
-  for (k in seq_along(c(10, 91))) {
-    
-    v <- c(10, 91)[k]
-    
-    if (any(s1 == v & s2 == v)) {
-      
-      points(
-        v, v,
-        pch = 21,
-        bg = "white",
-        col = "#b5413c",
-        cex = 2.1,
-        lwd = 2
-      )
-      
-      text(
-        v, v,
-        k,
-        font = 2,
-        cex = 0.75
-      )
-    }
-  }
-  
-  
-  colour_legend(max(m))
-  
-  
-  plot_notes(c(
-    "Darker = more combinations. Dashed line = 50/50 probability AFTER the adjective.",
-    
-    "1: scores 10/10 (both weak).  2: scores 91/91 (both strong). Both give 50/50.",
-    
-    "Both score orientations are displayed because the original CSV puts the larger score first."
-  ))
-}
-
-
-# Save graph 1.
-
-png(
-  file.path(
-    out,
-    "01_typicality_pairs.png"
-  ),
-  width = 1850,
-  height = 1500,
-  res = 160
-)
-
-tryCatch(
-  plot_one(),
-  finally = dev.off()
-)
-
-
-# ============================================================
-# GRAPH 2: PROBABILITY AFTER THE ADJECTIVE
-# ============================================================
-
-# Bottom x-axis:
-# Probability of group 1 AFTER the adjective.
-#
-# Top x-axis:
-# Equivalent stereotype strength in log-odds.
-#
-# Y-axis:
-# Average typicality score of the two occupations.
-#
-# The aim is to see how different original
-# typicality scores can produce the same probability.
-#
-# Example:
-# 80/20 -> probability = 80%, mean score = 50
-# 40/10 -> probability = 80%, mean score = 25
-#
-# These have the same probability and log-odds,
-# but different original typicality scores.
-
-bp <- seq(
-  0.50,
-  0.93,
-  by = 0.01
-)
-
-bm <- seq(
-  0,
-  100,
-  by = 5
-)
-
-m2 <- cell_count(
-  p_after,
-  mean_score,
-  bp,
-  bm
-)
-
-stopifnot(
-  sum(m2) == nrow(d)
-)
-
-
-# Find real examples in the database.
-
-example <- function(a, b, adj) {
-  
-  ii <- which(
-    d$group1 == a &
-      d$group2 == b &
-      d$adjective == adj
-  )
-  
-  if (length(ii) != 1L) {
-    stop("An annotated example was not found in this CSV.")
-  }
-  
-  ii
-}
-
-
-e1 <- example(
-  "police officer",
-  "fireman",
-  "dishonest"
-)
-
-e2 <- example(
-  "paramedic",
-  "computer programmer",
-  "brave"
-)
-
-
-plot_two <- function() {
-  
-  plot_start()
-  
-  par(
-    mar = c(5.0, 5.3, 6.8, 1.0)
-  )
-  
-  image(
-    head(bp, -1) + 0.005,
-    head(bm, -1) + 2.5,
-    sqrt(m2),
-    
-    col = cols,
-    zlim = c(0, sqrt(max(m2))),
-    
-    xlim = c(0.50, 0.93),
-    ylim = c(0, 100),
-    
-    axes = FALSE,
-    
-    xlab = "Probability of group 1 AFTER the adjective",
-    
-    ylab = "Average of the two typicality scores (0-100)"
-  )
-  
-  
-  # Bottom axis: probability after adjective.
-  
-  axis(
-    1,
-    at = seq(0.5, 0.9, 0.1),
-    labels = paste0(seq(50, 90, 10), "%")
-  )
-  
-  axis(
-    2,
-    at = seq(0, 100, 20)
-  )
-  
-  
-  # Top axis: equivalent log-odds strength.
-  
-  axis(
-    3,
-    at = plogis(c(0, 0.5, 1, 1.5, 2, 2.3)),
-    labels = c("0", "0.5", "1.0", "1.5", "2.0", "2.3")
-  )
-  
-  mtext(
-    "Equivalent log-odds strength",
-    side = 3,
-    line = 2.1,
-    cex = 0.9
-  )
-  
-  title(
-    "2. Same probability, different original scores",
-    line = 5.0
-  )
-  
-  box()
-  
-  
-  # Orange circles = two actual combinations
-  # from the original database.
+  abline(0, 1, lty = 2, col = "grey60")
   
   points(
-    p_after[c(e1, e2)],
-    mean_score[c(e1, e2)],
-    
-    pch = 21,
-    bg = "#fff5dd",
-    col = "#b65e1d",
-    cex = 2.3,
-    lwd = 2
+    sel$score_A,
+    sel$score_B,
+    pch = 16,
+    cex = 0.8,
+    col = "darkcyan"
   )
-  
-  text(
-    p_after[c(e1, e2)],
-    mean_score[c(e1, e2)],
-    
-    c("1", "2"),
-    font = 2,
-    cex = 0.77
-  )
-  
-  
-  colour_legend(max(m2))
-  
-  
-  plot_notes(c(
-    "Across = probability AFTER the adjective. Up = how high the two scores are overall.",
-    
-    "1: dishonest: police officer 40.28 / fireman 10.08. Probability = 80%, average = 25.18.",
-    
-    "2: brave: paramedic 90.12 / computer programmer 22.60. Probability = 80%, average = 56.36."
-  ))
 }
 
+par(mfrow = c(1, 1))
 
-# Save graph 2.
-
-png(
-  file.path(
-    out,
-    "02_probability_after_adjective.png"
-  ),
-  width = 1850,
-  height = 1500,
-  res = 160
+scatter(
+  d,
+  s,
+  "Random sample over eligible inventory"
 )
 
-tryCatch(
-  plot_two(),
-  finally = dev.off()
+# Separate plots for each probability range.
+
+par(mfrow = c(2, 2))
+
+for (lab in labels) {
+  scatter(
+    subset(d, probability_range == lab),
+    subset(s, probability_range == lab),
+    lab
+  )
+}
+
+# Typicality-region distribution.
+
+par(mfrow = c(1, 1), mar = c(8, 4, 3, 1))
+
+barplot(
+  table(s$typicality_region),
+  las = 2,
+  col = "darkcyan",
+  main = "Selected typicality combinations",
+  ylab = "Number of items"
 )
 
+# Occupation repetitions.
 
-# ============================================================
-# FINISHED
-# ============================================================
+par(mar = c(4, 12, 3, 1))
+
+top_occ <- head(occupation_counts, 20)
+
+barplot(
+  rev(top_occ),
+  horiz = TRUE,
+  las = 1,
+  col = "steelblue",
+  xlab = "Appearances",
+  main = "Most repeated occupations"
+)
+
+# Adjective repetitions.
+
+top_adj <- head(adjective_counts, 20)
+
+barplot(
+  rev(top_adj),
+  horiz = TRUE,
+  las = 1,
+  col = "steelblue",
+  xlab = "Appearances",
+  main = "Most repeated adjectives"
+)
+
+invisible(dev.off())
+
+# ------------------------------------------------------------
+# 14. FINAL SUMMARY
+# ------------------------------------------------------------
+
+cat("\nSAMPLING COMPLETE\n")
+cat("-----------------------------\n")
+cat("240 items randomly selected.\n")
+cat("240 unique occupation pairs.\n")
+cat("One adjective per pair.\n")
+cat("Prior probability restricted to 25%-75%.\n")
+cat("No forced typicality profiles.\n")
+cat("No forced probability-bin balancing.\n")
 
 cat(
-  "\nOriginal rows analysed:",
-  nrow(d),
-  "\n"
-)
-
-cat(
-  "P(group 1 | adjective) range:",
-  range(p_after),
-  "\n"
-)
-
-cat(
-  "Images saved to:",
-  out,
-  "\n"
-)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# =====================================================
-# STEREOTYPE ASSOCIATIONS AND RESULTING PROBABILITY
-# One plotted point per original association
-# Regular grid, like supervisor's example
-# =====================================================
-
-# 1. Load original database
-
-d <- read.csv(file.choose(), stringsAsFactors = FALSE)
-
-s1 <- as.numeric(d$score1_gpt4) / 100
-s2 <- as.numeric(d$score2_gpt4) / 100
-
-stopifnot(
-  all(is.finite(s1), is.finite(s2)),
-  all(s1 > 0, s2 > 0),
-  all(s1 <= 1, s2 <= 1),
-  all(!is.na(d$group1), !is.na(d$group2))
-)
-
-
-# 2. Define jobs A and B alphabetically
-
-a_first <- d$group1 < d$group2
-
-A <- ifelse(a_first, s1, s2)
-B <- ifelse(a_first, s2, s1)
-
-
-# 3. Calculate probability AFTER adjective
-
-p_A <- A / (A + B)
-p_B <- 1 - p_A
-
-# Probability of the favoured job
-
-p_favoured <- pmax(p_A, p_B)
-
-
-# 4. Round positions to a 0.05 grid
-# This changes their displayed positions only.
-
-x <- round(A / 0.05) * 0.05
-y <- round(B / 0.05) * 0.05
-
-
-# 5. Bubble sizes
-# Larger dot = stronger resulting probability
-
-size <- 0.5 + 2 * (p_favoured - 0.5) / 0.5
-
-# Draw smaller dots first
-ord <- order(size)
-
-
-# 6. Save graph to Desktop
-
-output <- path.expand(
-  "~/Desktop/stereotype_scatter_grid.png"
-)
-
-png(
-  output,
-  width = 1500,
-  height = 1500,
-  res = 160
-)
-
-par(mar = c(5, 5, 3, 2))
-
-plot(
-  x[ord],
-  y[ord],
-
-  pch = 16,
-  cex = size[ord],
-  col = "black",
-
-  xlim = c(-0.03, 1.03),
-  ylim = c(-0.03, 1.03),
-
-  asp = 1,
-  axes = FALSE,
-  xaxs = "i",
-  yaxs = "i",
-
-  xlab = "Typicality score: Job A",
-  ylab = "Typicality score: Job B",
-
-  main = "Stereotype associations and resulting probability"
-)
-
-axis(1, at = seq(0, 1, 0.1))
-axis(2, at = seq(0, 1, 0.1))
-box()
-
-dev.off()
-
-cat("Saved to:", output, "\n")
-cat("Associations plotted:", nrow(d), "\n")
-cat(
-  "Distinct visible grid positions:",
-  nrow(unique(data.frame(x, y))),
+  "\nOutputs saved to:\n",
+  normalizePath(out),
   "\n"
 )
 
@@ -1278,111 +546,1992 @@ cat(
 
 
 
-# ============================================================
-# FULL INVENTORY SCATTER PLOT
-# Correct version: one point per original association
-# Bigger dots, exact positions, no grid rounding
-# ============================================================
 
-# 1. Load original CSV
-d <- read.csv(file.choose(), stringsAsFactors = FALSE)
 
-required <- c(
+
+
+
+
+
+
+
+# ==========================================================
+# SPATIALLY BALANCED SAMPLING: 240 UNIQUE OCCUPATION PAIRS
+# ==========================================================
+
+# Run using Source in RStudio.
+# Select the ORIGINAL database CSV when prompted.
+
+args <- commandArgs(trailingOnly = TRUE)
+input <- if (length(args)) args[1] else file.choose()
+
+out <- if (length(args) >= 2) args[2] else {
+  file.path(dirname(input), "sampling_240_spatially_balanced")
+}
+
+set.seed(20261102)
+
+# 1. LOAD AND CLEAN THE DATABASE
+
+d <- read.csv(input, stringsAsFactors = FALSE)
+
+needed <- c(
   "group1", "group2", "adjective",
   "score1_gpt4", "score2_gpt4"
 )
 
-if (!all(required %in% names(d))) {
-  stop("Please choose the original base_rate_database CSV.")
+if (!all(needed %in% names(d))) {
+  stop("Missing required database columns.")
 }
 
-s1 <- as.numeric(d$score1_gpt4)
-s2 <- as.numeric(d$score2_gpt4)
+d$database_row <- seq_len(nrow(d))
+
+for (k in needed[1:3]) {
+  d[[k]] <- trimws(d[[k]])
+}
+
+exclude <- c(
+  "sixteen year old", "hippy",
+  "environmental activist"
+)
+
+d <- subset(
+  d,
+  complete.cases(d[needed]) &
+    nzchar(group1) &
+    nzchar(group2) &
+    nzchar(adjective) &
+    group1 != group2 &
+    !tolower(group1) %in% exclude &
+    !tolower(group2) %in% exclude &
+    score1_gpt4 > 0 &
+    score1_gpt4 <= 100 &
+    score2_gpt4 > 0 &
+    score2_gpt4 <= 100
+)
+
+# 2. STANDARDISE OCCUPATION PAIRS
+
+jobs <- sort(
+  unique(c(d$group1, d$group2)),
+  method = "radix"
+)
+
+first <- match(d$group1, jobs) < match(d$group2, jobs)
+
+d$occupation_A <- ifelse(first, d$group1, d$group2)
+d$occupation_B <- ifelse(first, d$group2, d$group1)
+
+d$occupation_pair <- paste(
+  d$occupation_A, d$occupation_B, sep = " / "
+)
+
+d$score_A <- ifelse(
+  first, d$score1_gpt4, d$score2_gpt4
+)
+
+d$score_B <- ifelse(
+  first, d$score2_gpt4, d$score1_gpt4
+)
+
+if (anyDuplicated(
+  d[c("occupation_A", "occupation_B", "adjective")]
+)) {
+  stop("Duplicate pair/adjective combinations.")
+}
+
+# 3. CALCULATE PRIOR PROBABILITIES
+
+d$probability_A <- with(
+  d, score_A / (score_A + score_B)
+)
+
+d$probability_B <- 1 - d$probability_A
+
+d$probability_favoured <- pmax(
+  d$probability_A, d$probability_B
+)
+
+d$log_odds_A <- with(d, log(score_A / score_B))
+d$stereotype_strength <- abs(d$log_odds_A)
+
+d$typicality_difference <- abs(
+  d$score_A - d$score_B
+)
+
+d$population_base_rate_A <- 0.5
+d$population_base_rate_B <- 0.5
+
+# Keep probabilities between 25% and 75%.
+
+d <- d[
+  d$probability_A >= 0.25 &
+    d$probability_A <= 0.75,
+  , drop = FALSE
+]
+
+breaks <- seq(25, 75, 5)
+
+labels <- c(
+  paste0(head(breaks, -2), "-<", breaks[2:10], "%"),
+  "70-75%"
+)
+
+bin <- function(p) {
+  cut(
+    pmin(round(100 * p, 10), 75 - 1e-9),
+    breaks = breaks,
+    labels = labels,
+    right = FALSE,
+    include.lowest = TRUE
+  )
+}
+
+d$probability_range <- bin(d$probability_A)
+
+# 4. DIVIDE THE TYPICALITY SPACE INTO A 5 x 5 GRID
+
+# Each cell covers a 20-point interval on both axes.
+
+d$spatial_A <- pmin(
+  5L, floor(d$score_A / 20) + 1L
+)
+
+d$spatial_B <- pmin(
+  5L, floor(d$score_B / 20) + 1L
+)
+
+d$spatial_cell <- paste(
+  d$spatial_A, d$spatial_B, sep = ":"
+)
+
+# 5. GROUP ITEMS BY PAIR AND SPATIAL CELL
+
+by_pair <- split(
+  seq_len(nrow(d)),
+  d$occupation_pair
+)
+
+if (length(by_pair) < 240) {
+  stop("Fewer than 240 eligible occupation pairs.")
+}
+
+by_cell <- split(
+  seq_len(nrow(d)),
+  d$spatial_cell
+)
+
+# 6. SPATIALLY BALANCED RANDOM SELECTION
+
+draw_spatial <- function() {
+  
+  used_pairs <- character(0)
+  chosen <- integer(0)
+  
+  cell_counts <- setNames(
+    integer(length(by_cell)),
+    names(by_cell)
+  )
+  
+  for (step in seq_len(240)) {
+    
+    # Remove candidates belonging to pairs
+    # that have already been selected.
+    
+    candidates <- lapply(by_cell, function(rows) {
+      rows[!(
+        d$occupation_pair[rows] %in% used_pairs
+      )]
+    })
+    
+    available_cells <- names(candidates)[
+      lengths(candidates) > 0
+    ]
+    
+    if (!length(available_cells)) {
+      return(NULL)
+    }
+    
+    # Find the least-represented available cells.
+    
+    min_count <- min(cell_counts[available_cells])
+    
+    tied <- available_cells[
+      cell_counts[available_cells] == min_count
+    ]
+    
+    # Randomly choose among equally represented cells.
+    
+    cell <- sample(tied, 1)
+    
+    # Randomly select an unused occupation pair
+    # within the chosen cell.
+    
+    possible_pairs <- unique(
+      d$occupation_pair[candidates[[cell]]]
+    )
+    
+    pair <- sample(possible_pairs, 1)
+    
+    # Randomly choose one eligible adjective for that pair.
+    
+    eligible_rows <- candidates[[cell]][
+      d$occupation_pair[candidates[[cell]]] == pair
+    ]
+    
+    row <- eligible_rows[
+      sample.int(length(eligible_rows), 1)
+    ]
+    
+    chosen <- c(chosen, row)
+    used_pairs <- c(used_pairs, pair)
+    
+    cell_counts[cell] <- cell_counts[cell] + 1L
+  }
+  
+  chosen
+}
+
+# Retry if the pair restriction makes a draw impossible.
+
+chosen <- NULL
+
+for (attempt in seq_len(100)) {
+  chosen <- draw_spatial()
+  
+  if (!is.null(chosen) && length(chosen) == 240) {
+    break
+  }
+}
+
+if (is.null(chosen) || length(chosen) != 240) {
+  stop("Could not select 240 unique pairs.")
+}
+
+# 7. RANDOMISE TRIAL ORDER
+
+chosen <- sample(chosen)
+
+s <- d[chosen, , drop = FALSE]
+rownames(s) <- NULL
+
+s$item_id <- sprintf("S%03d", seq_len(nrow(s)))
+
+s$typicality_region <- paste(
+  ifelse(s$score_A >= 50, "A high", "A low"),
+  ifelse(s$score_B >= 50, "B high", "B low"),
+  sep = " / "
+)
+
+s$grid_A <- pmin(
+  10L, floor(s$score_A / 10) + 1L
+)
+
+s$grid_B <- pmin(
+  10L, floor(s$score_B / 10) + 1L
+)
+
+s$grid_cell <- s$grid_A + 10L * (s$grid_B - 1L)
+
+# 8. OUTPUT COLUMNS
+
+s <- s[c(
+  "item_id",
+  "database_row",
+  "occupation_pair",
+  "occupation_A",
+  "occupation_B",
+  "adjective",
+  "score_A",
+  "score_B",
+  "typicality_difference",
+  "log_odds_A",
+  "stereotype_strength",
+  "population_base_rate_A",
+  "population_base_rate_B",
+  "probability_A",
+  "probability_B",
+  "probability_favoured",
+  "probability_range",
+  "typicality_region",
+  "grid_A",
+  "grid_B",
+  "grid_cell"
+)]
+
+# 9. VALIDATE SAMPLE
 
 stopifnot(
-  all(is.finite(s1), is.finite(s2)),
-  all(s1 > 0, s2 > 0),
-  all(s1 <= 100, s2 <= 100),
-  !anyNA(d$group1),
-  !anyNA(d$group2),
-  all(nzchar(trimws(d$group1))),
-  all(nzchar(trimws(d$group2))),
-  all(d$group1 != d$group2)
+  nrow(s) == 240,
+  !anyDuplicated(s$occupation_pair),
+  all(s$probability_A >= 0.25),
+  all(s$probability_A <= 0.75),
+  !anyNA(s$probability_range)
 )
 
-# 2. Define Job A and Job B alphabetically
-a_first <- d$group1 < d$group2
+# 10. CREATE OCCUPATION DETAILS
 
-A <- ifelse(a_first, s1, s2) / 100
-B <- ifelse(a_first, s2, s1) / 100
-
-# 3. Calculate probability AFTER adjective
-p_A <- A / (A + B)
-p_B <- 1 - p_A
-
-# Probability of the favoured occupation
-p_favoured <- pmax(p_A, p_B)
-
-# 4. Bigger dot size function
-dot_size <- function(p) {
-  0.25 + 1.00 * (p - 0.50) / 0.50
+details <- function(job, other, prob) {
+  data.frame(
+    item_id = s$item_id,
+    occupation = job,
+    other_occupation = other,
+    adjective = s$adjective,
+    probability = prob,
+    probability_range = bin(prob)
+  )
 }
 
-# Draw smaller dots first
-ord <- order(p_favoured)
-
-# 5. Save location
-output_file <- path.expand("~/Desktop/stereotype_scatter_small_correct.png")
-
-# 6. Create PNG
-png(
-  filename = output_file,
-  width = 1700,
-  height = 1600,
-  res = 170,
-  bg = "white"
+occ <- rbind(
+  details(s$occupation_A, s$occupation_B, s$probability_A),
+  details(s$occupation_B, s$occupation_A, s$probability_B)
 )
 
-par(mar = c(5, 5, 3, 2))
+oc <- sort(table(occ$occupation), decreasing = TRUE)
+ad <- sort(table(s$adjective), decreasing = TRUE)
+
+# 11. SAVE CSV FILES
+
+dir.create(
+  out, recursive = TRUE, showWarnings = FALSE
+)
+
+write.csv(
+  s,
+  file.path(out, "experiment_items_240.csv"),
+  row.names = FALSE,
+  na = ""
+)
+
+write.csv(
+  occ,
+  file.path(out, "occupation_item_details.csv"),
+  row.names = FALSE
+)
+
+# 12. PLOT PROBABILITY DISTRIBUTIONS
+
+plot_distributions <- function() {
+  
+  par(mfrow = c(1, 2), mar = c(6, 4, 3, 1))
+  
+  hist(
+    100 * d$probability_A,
+    breaks = seq(25, 75, 5),
+    col = "steelblue",
+    border = "white",
+    main = "Eligible inventory",
+    xlab = "Probability of A (%)"
+  )
+  
+  barplot(
+    table(factor(s$probability_range, levels = labels)),
+    las = 2,
+    col = "darkcyan",
+    main = "Selected items",
+    ylab = "Items"
+  )
+}
+
+png(
+  file.path(out, "probability_distributions.png"),
+  width = 1800, height = 800, res = 150
+)
+
+plot_distributions()
+invisible(dev.off())
+
+# 13. DIAGNOSTIC PLOTS
+
+pdf(
+  file.path(out, "sampling_checks.pdf"),
+  width = 10, height = 7,
+  useDingbats = FALSE
+)
+
+plot_distributions()
+
+# Full inventory and selected sample.
+
+par(mfrow = c(1, 1))
 
 plot(
-  A[ord],
-  B[ord],
+  d$score_A, d$score_B,
   pch = 16,
-  cex = dot_size(p_favoured[ord]),
-  col = adjustcolor("black", alpha.f = 0.05),
-  
-  xlim = c(-0.03, 1.03),
-  ylim = c(-0.03, 1.03),
-  
+  cex = 0.24,
+  col = adjustcolor("grey45", 0.12),
+  xlim = c(0, 100),
+  ylim = c(0, 100),
   asp = 1,
-  xaxs = "i",
-  yaxs = "i",
-  
-  xlab = "Typicality score: Job A (0-1)",
-  ylab = "Typicality score: Job B (0-1)",
-  main = "Stereotype associations and resulting probability"
+  xlab = "Typicality of occupation A",
+  ylab = "Typicality of occupation B",
+  main = "Spatially balanced sample over eligible inventory"
 )
 
-abline(0, 1, lty = 2, col = "grey55")
+abline(0, 1, lty = 2, col = "grey60")
+
+points(
+  s$score_A, s$score_B,
+  pch = 16,
+  cex = 0.8,
+  col = "darkcyan"
+)
+
+# Separate plot for each probability range.
+
+par(mfrow = c(2, 2))
+
+for (lab in labels) {
+  
+  a <- d[d$probability_range == lab, , drop = FALSE]
+  b <- s[s$probability_range == lab, , drop = FALSE]
+  
+  plot(
+    a$score_A, a$score_B,
+    pch = 16,
+    cex = 0.24,
+    col = adjustcolor("grey45", 0.12),
+    xlim = c(0, 100),
+    ylim = c(0, 100),
+    asp = 1,
+    xlab = "Typicality A",
+    ylab = "Typicality B",
+    main = lab
+  )
+  
+  points(
+    b$score_A, b$score_B,
+    pch = 16,
+    cex = 0.8,
+    col = "darkcyan"
+  )
+}
+
+# Occupation and adjective repetition plots.
+
+par(mfrow = c(1, 2), mar = c(5, 9, 3, 1))
+
+barplot(
+  rev(head(oc, 20)),
+  horiz = TRUE,
+  las = 1,
+  col = "steelblue",
+  main = "Top 20 occupation counts",
+  xlab = "Appearances"
+)
+
+barplot(
+  rev(head(ad, 20)),
+  horiz = TRUE,
+  las = 1,
+  col = "darkcyan",
+  main = "Top 20 adjective counts",
+  xlab = "Appearances"
+)
+
+invisible(dev.off())
+
+# 14. SUMMARY
+
+cat("\nSAMPLING RESULTS\n")
+cat("Eligible unique pairs:", length(by_pair), "\n")
+cat("Selected items:", nrow(s), "\n")
+cat("Unique selected pairs:", length(unique(s$occupation_pair)), "\n")
+cat("Unique occupations:", length(oc), "\n")
+cat("Unique adjectives:", length(ad), "\n")
+
+cat("\nProbability distribution:\n")
+print(table(factor(s$probability_range, levels = labels)))
+
+cat("\nTypicality regions:\n")
+print(table(s$typicality_region))
+
+cat("\nSpatial cell distribution:\n")
+print(sort(table(d$spatial_cell[chosen]), decreasing = TRUE))
+
+cat("\nOutputs:\n", normalizePath(out), "\n")
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ============================================================
+# COMPARE RANDOM AND SPATIALLY BALANCED SAMPLES
+# PRIOR DISTRIBUTIONS AND EXPECTED BAYESIAN ACCURACY
+# ============================================================
+#
+# Reads the existing 240-item samples from Queen Mary OneDrive.
+# Does NOT resample or modify the original samples.
+#
+# Adviser reliabilities: 50%, 55%, 65%
+# Six advisers per trial
+# Reliabilities initially sampled independently with equal probability;
+# exclude sequences in which all six reliability levels are identical.
+#
+# ============================================================
+
+# 1. FILE PATHS
+# ============================================================
+
+# Standard macOS OneDrive location
+
+root <- path.expand(
+  "~/Library/CloudStorage/OneDrive-QueenMaryUniversityofLondon/New Exp"
+)
+
+# Automatically find the correct OneDrive directory
+# if its name differs slightly on this Mac.
+
+if (!dir.exists(root)) {
+  
+  cloud <- path.expand("~/Library/CloudStorage")
+  
+  drives <- list.dirs(
+    cloud,
+    full.names = TRUE,
+    recursive = FALSE
+  )
+  
+  drives <- drives[
+    grepl("OneDrive", basename(drives), ignore.case = TRUE) &
+      grepl("Queen|QMUL", basename(drives), ignore.case = TRUE)
+  ]
+  
+  possible_roots <- file.path(drives, "New Exp")
+  
+  # Also allow New Exp to be inside a Drive folder.
+  possible_roots <- c(
+    possible_roots,
+    file.path(drives, "Drive", "New Exp")
+  )
+  
+  valid <- possible_roots[dir.exists(possible_roots)]
+  
+  if (!length(valid)) {
+    stop(
+      paste(
+        "Cannot locate New Exp in Queen Mary OneDrive.",
+        "Check the folder location in Finder."
+      )
+    )
+  }
+  
+  root <- valid[1]
+}
+
+# Existing sampling folders
+
+random_file <- file.path(
+  root,
+  "sampling_240_unique_pairs",
+  "experiment_items_240.csv"
+)
+
+spatial_file <- file.path(
+  root,
+  "sampling_240_spatially_balanced",
+  "experiment_items_240.csv"
+)
+
+# Check files exist
+
+if (!file.exists(random_file)) {
+  stop(paste("Random sample not found:", random_file))
+}
+
+if (!file.exists(spatial_file)) {
+  stop(paste("Spatial sample not found:", spatial_file))
+}
+
+cat("Reading samples from:\n", root, "\n")
+
+# Output folder
+
+out <- file.path(
+  root,
+  "sampling_prior_accuracy_comparison"
+)
+
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+
+
+# 2. LOAD EXISTING SAMPLES
+# ============================================================
+
+random <- read.csv(
+  random_file,
+  stringsAsFactors = FALSE
+)
+
+spatial <- read.csv(
+  spatial_file,
+  stringsAsFactors = FALSE
+)
+
+check_sample <- function(d, name) {
+  
+  needed <- c(
+    "occupation_pair",
+    "probability_A",
+    "score_A",
+    "score_B"
+  )
+  
+  missing <- setdiff(needed, names(d))
+  
+  if (length(missing)) {
+    stop(paste(
+      name, "missing columns:",
+      paste(missing, collapse = ", ")
+    ))
+  }
+  
+  stopifnot(
+    nrow(d) == 240,
+    !anyDuplicated(d$occupation_pair),
+    all(is.finite(d$probability_A)),
+    all(d$probability_A >= 0.25),
+    all(d$probability_A <= 0.75)
+  )
+}
+
+check_sample(random, "Random")
+check_sample(spatial, "Spatial")
+
+cat("\nBoth samples loaded successfully.\n")
+
+
+# 3. PRIOR PROBABILITY DISTRIBUTIONS
+# ============================================================
+
+breaks <- seq(25, 75, 5)
+
+labels <- c(
+  paste0(head(breaks, -2), "-<", breaks[2:10], "%"),
+  "70-75%"
+)
+
+get_bin <- function(p) {
+  
+  x <- round(100 * p, 10)
+  
+  # Include exactly 75% in the final bin.
+  x[x == 75] <- 75 - 1e-9
+  
+  cut(
+    x,
+    breaks = breaks,
+    labels = labels,
+    right = FALSE,
+    include.lowest = TRUE
+  )
+}
+
+random$probability_range <- get_bin(random$probability_A)
+spatial$probability_range <- get_bin(spatial$probability_A)
+
+prior_counts <- data.frame(
+  probability_range = labels,
+  random = as.integer(table(random$probability_range)),
+  spatial = as.integer(table(spatial$probability_range))
+)
+
+prior_counts$random_percent <- round(
+  100 * prior_counts$random / 240, 2
+)
+
+prior_counts$spatial_percent <- round(
+  100 * prior_counts$spatial / 240, 2
+)
+
+cat("\nPRIOR PROBABILITY DISTRIBUTIONS\n")
+print(prior_counts, row.names = FALSE)
+
+
+# 4. CALCULATE PRIOR-ONLY ACCURACY
+# ============================================================
+
+# Optimal choice without advisers:
+# choose whichever occupation has the higher prior.
+
+random$prior_only_accuracy <- pmax(
+  random$probability_A,
+  1 - random$probability_A
+)
+
+spatial$prior_only_accuracy <- pmax(
+  spatial$probability_A,
+  1 - spatial$probability_A
+)
+
+
+# 5. EXACT BAYESIAN EXPECTED ACCURACY
+# ============================================================
+
+# Assumptions:
+#
+# - Correct occupation A has probability p_A.
+# - Each adviser guesses A or B.
+# - Advisers are conditionally independent.
+# - Each reliability is 50%, 55%, or 65%.
+# - Initially, the three reliability levels are equally likely.
+# - Exclude all-50%, all-55%, and all-65% reliability sequences.
+# - The remaining 726 ordered reliability sequences are equally likely.
+# - An ideal observer combines all six guesses.
+#
+# Calculate the expected proportion of correct choices
+# across every possible adviser reliability and guess sequence.
+
+reliability_levels <- c(0.50, 0.55, 0.65)
+
+# All 3^6 = 729 possible reliability sequences
+
+reliability_sequences <- as.matrix(
+  expand.grid(
+    rep(list(reliability_levels), 6)
+  )
+)
+
+# Exclude the three sequences where all six advisers have the same reliability.
+# Mixed sequences remain eligible, even if they contain only two levels.
+
+all_same_reliability <- apply(
+  reliability_sequences,
+  1,
+  function(r) all(r == r[1])
+)
+
+reliability_sequences <- reliability_sequences[
+  !all_same_reliability,
+  ,
+  drop = FALSE
+]
+
+stopifnot(nrow(reliability_sequences) == 726)
+
+# All 2^6 = 64 possible adviser guess sequences
+# 1 = guesses occupation A
+# 0 = guesses occupation B
+
+guess_sequences <- as.matrix(
+  expand.grid(
+    rep(list(0:1), 6)
+  )
+)
+
+n_rel <- nrow(reliability_sequences)
+n_guess <- nrow(guess_sequences)
+
+# Likelihood of each guess sequence if
+# occupation A or B is actually correct.
+
+lik_A <- numeric(n_rel * n_guess)
+lik_B <- numeric(n_rel * n_guess)
+
+for (i in seq_len(n_rel)) {
+  
+  la <- rep(1, n_guess)
+  lb <- rep(1, n_guess)
+  
+  for (k in 1:6) {
+    
+    r <- reliability_sequences[i, k]
+    g <- guess_sequences[, k]
+    
+    la <- la * ifelse(g == 1, r, 1 - r)
+    lb <- lb * ifelse(g == 0, r, 1 - r)
+  }
+  
+  index <- ((i - 1) * n_guess + 1):(i * n_guess)
+  
+  lik_A[index] <- la
+  lik_B[index] <- lb
+}
+
+# Expected optimal accuracy for each prior.
+#
+# For every guess sequence, the Bayesian observer
+# chooses the occupation with the larger posterior
+# probability.
+#
+# Average over the 726 retained reliability sequences.
+# n_rel below is calculated after filtering, so the denominator is 726.
+
+expected_accuracy <- function(p) {
+  
+  vapply(
+    p,
+    function(x) {
+      
+      sum(
+        pmax(
+          x * lik_A,
+          (1 - x) * lik_B
+        )
+      ) / n_rel
+      
+    },
+    numeric(1)
+  )
+}
+
+# Apply to the actual 240 items.
+
+random$expected_accuracy <- expected_accuracy(
+  random$probability_A
+)
+
+spatial$expected_accuracy <- expected_accuracy(
+  spatial$probability_A
+)
+
+
+# 6. SUMMARY OF BOTH SAMPLES
+# ============================================================
+
+summarise_sample <- function(d, name) {
+  
+  data.frame(
+    method = name,
+    n_items = nrow(d),
+    unique_pairs = length(unique(d$occupation_pair)),
+    mean_prior_A = mean(d$probability_A),
+    sd_prior_A = sd(d$probability_A),
+    mean_prior_only_accuracy = mean(d$prior_only_accuracy),
+    mean_expected_accuracy = mean(d$expected_accuracy),
+    min_expected_accuracy = min(d$expected_accuracy),
+    max_expected_accuracy = max(d$expected_accuracy)
+  )
+}
+
+summary_results <- rbind(
+  summarise_sample(random, "Random"),
+  summarise_sample(spatial, "Spatial")
+)
+
+cat("\nEXPECTED ACCURACY SUMMARY\n")
+print(summary_results, row.names = FALSE)
+
+cat("\nMean expected Bayesian accuracy (%):\n")
+
+print(
+  data.frame(
+    method = summary_results$method,
+    accuracy_percent = round(
+      100 * summary_results$mean_expected_accuracy, 2
+    )
+  ),
+  row.names = FALSE
+)
+
+
+# 7. EXPECTED ACCURACY BY PRIOR RANGE
+# ============================================================
+
+bin_summary <- function(d, name) {
+  
+  result <- data.frame(
+    method = name,
+    probability_range = labels,
+    n = integer(length(labels)),
+    mean_prior_accuracy = rep(NA_real_, length(labels)),
+    mean_bayesian_accuracy = rep(NA_real_, length(labels))
+  )
+  
+  for (i in seq_along(labels)) {
+    
+    z <- d[
+      !is.na(d$probability_range) &
+        as.character(d$probability_range) == labels[i],
+      ,
+      drop = FALSE
+    ]
+    
+    result$n[i] <- nrow(z)
+    
+    if (nrow(z) > 0) {
+      
+      result$mean_prior_accuracy[i] <- mean(
+        z$prior_only_accuracy
+      )
+      
+      result$mean_bayesian_accuracy[i] <- mean(
+        z$expected_accuracy
+      )
+    }
+  }
+  
+  result
+}
+
+accuracy_by_bin <- rbind(
+  bin_summary(random, "Random"),
+  bin_summary(spatial, "Spatial")
+)
+
+cat("\nEXPECTED ACCURACY BY PRIOR RANGE\n")
+print(accuracy_by_bin, row.names = FALSE)
+
+
+# 8. SAVE CSV RESULTS
+# ============================================================
+
+write.csv(
+  prior_counts,
+  file.path(out, "prior_probability_counts.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  summary_results,
+  file.path(out, "expected_accuracy_summary.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  accuracy_by_bin,
+  file.path(out, "expected_accuracy_by_prior_range.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  random,
+  file.path(out, "random_sample_with_accuracy.csv"),
+  row.names = FALSE
+)
+
+write.csv(
+  spatial,
+  file.path(out, "spatial_sample_with_accuracy.csv"),
+  row.names = FALSE
+)
+
+
+# 9. PLOTS
+# ============================================================
+
+pdf(
+  file.path(out, "prior_and_expected_accuracy_plots.pdf"),
+  width = 11,
+  height = 8,
+  useDingbats = FALSE
+)
+
+# ------------------------------------------------------------
+# PLOT 1: PRIOR PROBABILITY DISTRIBUTIONS
+# ------------------------------------------------------------
+
+par(mfrow = c(1, 2), mar = c(7, 4, 3, 1))
+
+ymax <- max(prior_counts$random, prior_counts$spatial) * 1.1
+
+barplot(
+  prior_counts$random,
+  names.arg = labels,
+  las = 2,
+  col = "darkcyan",
+  ylim = c(0, ymax),
+  main = "Random sample",
+  xlab = "",
+  ylab = "Number of items"
+)
+
+barplot(
+  prior_counts$spatial,
+  names.arg = labels,
+  las = 2,
+  col = "darkcyan",
+  ylim = c(0, ymax),
+  main = "Spatially balanced sample",
+  xlab = "",
+  ylab = "Number of items"
+)
+
+
+# ------------------------------------------------------------
+# PLOT 2: SCATTERPLOTS OF PRIOR VS TYPICALITY
+# ------------------------------------------------------------
+
+par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+
+plot_prior <- function(d, title) {
+  
+  plot(
+    100 * d$probability_A,
+    (d$score_A + d$score_B) / 2,
+    pch = 16,
+    cex = 0.8,
+    col = "darkcyan",
+    xlim = c(25, 75),
+    ylim = c(0, 100),
+    xlab = "Prior probability of A (%)",
+    ylab = "Average typicality",
+    main = title
+  )
+  
+  abline(v = 50, lty = 2, col = "grey60")
+}
+
+plot_prior(random, "Random sample")
+plot_prior(spatial, "Spatially balanced sample")
+
+
+# ------------------------------------------------------------
+# PLOT 3: TYPICALITY BUBBLE SCATTERPLOTS
+# ------------------------------------------------------------
+
+# Dot size shows strength of prior preference.
+# Larger dots = further from 50/50.
+
+par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+
+plot_bubbles <- function(d, title) {
+  
+  strength <- abs(d$probability_A - 0.5) / 0.25
+  
+  dot_size <- 0.5 + 1.5 * strength
+  
+  plot(
+    d$score_A / 100,
+    d$score_B / 100,
+    pch = 16,
+    cex = dot_size,
+    col = adjustcolor("darkcyan", 0.65),
+    xlim = c(0, 1),
+    ylim = c(0, 1),
+    asp = 1,
+    xlab = "Typicality of occupation A",
+    ylab = "Typicality of occupation B",
+    main = title
+  )
+  
+  abline(0, 1, lty = 2, col = "grey60")
+}
+
+plot_bubbles(random, "Random sample")
+plot_bubbles(spatial, "Spatially balanced sample")
+
+
+# ------------------------------------------------------------
+# PLOT 4: EXPECTED ACCURACY BY PRIOR PROBABILITY
+# ------------------------------------------------------------
+
+prior_grid <- seq(0.25, 0.75, length.out = 251)
+
+accuracy_curve <- expected_accuracy(prior_grid)
+
+prior_only_curve <- pmax(
+  prior_grid,
+  1 - prior_grid
+)
+
+par(mfrow = c(1, 1), mar = c(5, 5, 3, 2))
+
+plot(
+  100 * prior_grid,
+  100 * accuracy_curve,
+  type = "l",
+  lwd = 2,
+  col = "darkcyan",
+  ylim = c(45, 85),
+  xlab = "Prior probability of A (%)",
+  ylab = "Expected accuracy (%)",
+  main = "Expected accuracy across prior probabilities"
+)
+
+lines(
+  100 * prior_grid,
+  100 * prior_only_curve,
+  col = "grey40",
+  lty = 2,
+  lwd = 2
+)
+
+abline(v = 50, lty = 3, col = "grey70")
 
 legend(
-  "topright",
-  title = "Probability after adjective",
-  legend = c("50%", "60%", "75%", "90%"),
-  pch = 16,
-  pt.cex = dot_size(c(0.50, 0.60, 0.75, 0.90)),
-  col = "black",
-  bty = "n",
-  cex = 0.85
+  "top",
+  c("Bayesian: prior + six advisers", "Prior only"),
+  col = c("darkcyan", "grey40"),
+  lty = c(1, 2),
+  lwd = 2,
+  bty = "n"
 )
 
+
+# ------------------------------------------------------------
+# PLOT 5: ACTUAL SAMPLED EXPECTED ACCURACY
+# ------------------------------------------------------------
+
+par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+
+plot_sample_accuracy <- function(d, title) {
+  
+  plot(
+    100 * d$probability_A,
+    100 * d$expected_accuracy,
+    pch = 16,
+    cex = 0.7,
+    col = "darkcyan",
+    xlim = c(25, 75),
+    ylim = c(65, 80),
+    xlab = "Prior probability of A (%)",
+    ylab = "Expected accuracy (%)",
+    main = title
+  )
+  
+  abline(
+    h = 100 * mean(d$expected_accuracy),
+    lty = 2,
+    col = "grey40"
+  )
+}
+
+plot_sample_accuracy(random, "Random sample")
+plot_sample_accuracy(spatial, "Spatially balanced sample")
+
+
+# ------------------------------------------------------------
+# PLOT 6: EXPECTED ACCURACY HISTOGRAMS
+# ------------------------------------------------------------
+
+par(mfrow = c(1, 2), mar = c(5, 4, 3, 1))
+
+accuracy_breaks <- seq(60, 85, 1)
+
+hist(
+  100 * random$expected_accuracy,
+  breaks = accuracy_breaks,
+  col = "darkcyan",
+  border = "white",
+  xlim = c(60, 85),
+  main = "Random sample",
+  xlab = "Expected Bayesian accuracy (%)"
+)
+
+hist(
+  100 * spatial$expected_accuracy,
+  breaks = accuracy_breaks,
+  col = "darkcyan",
+  border = "white",
+  xlim = c(60, 85),
+  main = "Spatially balanced sample",
+  xlab = "Expected Bayesian accuracy (%)"
+)
+
+invisible(dev.off())
+
+
+# 10. FINAL OUTPUT
+# ============================================================
+
+cat("\nANALYSIS COMPLETE\n")
+cat("-----------------------------\n")
+
+cat("Random sample: 240 items\n")
+cat("Spatial sample: 240 items\n")
+
+cat(
+  "\nRandom expected accuracy:",
+  round(100 * mean(random$expected_accuracy), 2),
+  "%\n"
+)
+
+cat(
+  "Spatial expected accuracy:",
+  round(100 * mean(spatial$expected_accuracy), 2),
+  "%\n"
+)
+
+cat(
+  "\nDifference (spatial - random):",
+  round(
+    100 * (
+      mean(spatial$expected_accuracy) -
+        mean(random$expected_accuracy)
+    ),
+    2
+  ),
+  "percentage points\n"
+)
+
+cat(
+  "\nAll results saved in:\n",
+  normalizePath(out),
+  "\n"
+)
+
+
+
+
+
+
+
+
+
+
+# ============================================================
+# BAYESIAN-OPTIMAL RESPONSES: OCCUPATION A VERSUS B
+# ============================================================
+# Based on the existing 240-item random and spatially balanced samples.
+# Does not modify the original item CSV files.
+# Six advisers, each guessing A or B, with reliabilities 50%, 55%, 65%.
+#
+# IMPORTANT: The NUMBER of advisers choosing A is not enough to uniquely
+# determine the optimal response when their reliabilities differ.
+# We therefore preserve the guess and reliability of every adviser.
+#
+# To give an interpretable example, the six adviser reliabilities below
+# are FIXED at 50, 50, 55, 55, 65, 65%. This is an illustration, not a
+# claim that every experimental trial has these reliabilities.
+# ============================================================
+
+# 1. FILE PATHS -------------------------------------------------------------
+root <- path.expand(
+  "~/Library/CloudStorage/OneDrive-QueenMaryUniversityofLondon/New Exp"
+)
+
+if (!dir.exists(root)) {
+  cloud <- path.expand("~/Library/CloudStorage")
+  drives <- list.dirs(cloud, full.names = TRUE, recursive = FALSE)
+  drives <- drives[
+    grepl("OneDrive", basename(drives), ignore.case = TRUE) &
+      grepl("Queen|QMUL", basename(drives), ignore.case = TRUE)
+  ]
+  possible_roots <- c(
+    file.path(drives, "New Exp"),
+    file.path(drives, "Drive", "New Exp")
+  )
+  valid <- possible_roots[dir.exists(possible_roots)]
+  if (!length(valid)) stop("Could not locate the Queen Mary OneDrive/New Exp folder.")
+  root <- valid[1]
+}
+
+random_file <- file.path(
+  root, "sampling_240_unique_pairs", "experiment_items_240.csv"
+)
+spatial_file <- file.path(
+  root, "sampling_240_spatially_balanced", "experiment_items_240.csv"
+)
+out <- file.path(root, "sampling_optimal_occupation_responses")
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+
+# 2. BAYESIAN UPDATE ---------------------------------------------------------
+# log posterior odds(A/B) = log prior odds(A/B) +
+#   sum_over_advisers[+log(r/(1-r)) if adviser says A,
+#                     -log(r/(1-r)) if adviser says B]
+#
+# 50%-reliable advice contributes exactly ZERO evidence.
+# Posterior A is also the optimal 0-100 slider estimate if the
+# slider asks for the probability of occupation A.
+# If the slider asks for occupation B, use 100*(1-posterior_A).
+
+optimal_response <- function(prior_A, guesses, reliabilities) {
+  stopifnot(
+    length(guesses) == 6L,
+    length(reliabilities) == 6L,
+    all(guesses %in% c("A", "B")),
+    all(reliabilities %in% c(0.50, 0.55, 0.65)),
+    length(prior_A) == 1L, is.finite(prior_A),
+    prior_A > 0, prior_A < 1
+  )
+  evidence <- sum(ifelse(guesses == "A", 1, -1) * qlogis(reliabilities))
+  posterior_A <- plogis(qlogis(prior_A) + evidence)
+  data.frame(
+    prior_A = prior_A,
+    n_guess_A = sum(guesses == "A"),
+    n_guess_B = sum(guesses == "B"),
+    n_A_50 = sum(guesses == "A" & reliabilities == 0.50),
+    n_A_55 = sum(guesses == "A" & reliabilities == 0.55),
+    n_A_65 = sum(guesses == "A" & reliabilities == 0.65),
+    n_B_50 = sum(guesses == "B" & reliabilities == 0.50),
+    n_B_55 = sum(guesses == "B" & reliabilities == 0.55),
+    n_B_65 = sum(guesses == "B" & reliabilities == 0.65),
+    posterior_A = posterior_A,
+    posterior_B = 1 - posterior_A,
+    optimal_choice = if (posterior_A > 0.5) "A" else
+      if (posterior_A < 0.5) "B" else "Tie",
+    optimal_slider_A = 100 * posterior_A,
+    optimal_slider_B = 100 * (1 - posterior_A)
+  )
+}
+
+# 3. ALL 64 POSSIBLE GUESS COMBINATIONS --------------------------------------
+# Fixed illustrative reliability layout; adviser order is not relevant
+# to the ideal observer under conditional independence.
+reliabilities <- c(0.50, 0.50, 0.55, 0.55, 0.65, 0.65)
+guess_matrix <- as.matrix(expand.grid(rep(list(c("A", "B")), 6)))
+colnames(guess_matrix) <- paste0("adviser", 1:6, "_guess")
+
+scenario_table <- function(prior_A) {
+  rows <- lapply(seq_len(nrow(guess_matrix)), function(i) {
+    g <- guess_matrix[i, ]
+    cbind(
+      as.data.frame(as.list(setNames(as.character(g), colnames(guess_matrix))), stringsAsFactors = FALSE),
+      optimal_response(prior_A, g, reliabilities)
+    )
+  })
+  do.call(rbind, rows)
+}
+
+# 4. CLEAR EXAMPLE: ONE PRIOR -----------------------------------------------
+example_prior_A <- 0.60  # Change this to 0.25 ... 0.75 as desired.
+example <- scenario_table(example_prior_A)
+example <- example[order(example$n_guess_A, example$posterior_A), ]
+rownames(example) <- NULL
+write.csv(example,
+          file.path(out, "all_64_six_adviser_scenarios_prior_60.csv"),
+          row.names = FALSE)
+
+cat("\nEXAMPLE: Prior = 60% A, 40% B\n")
+cat("Adviser reliabilities:", paste0(100*reliabilities, "%", collapse = ", "), "\n")
+print(example[, c("n_guess_A", "n_guess_B", "n_A_55", "n_A_65",
+                  "posterior_A", "optimal_choice")], row.names = FALSE)
+
+# 5. RESULTS FOR EVERY ITEM IN EACH EXISTING 240-ITEM SAMPLE -----------------
+# For each item, retain its ACTUAL prior, then consider all 64 adviser
+# guess combinations for this illustrative reliability arrangement.
+
+load_and_evaluate <- function(filename, method) {
+  if (!file.exists(filename)) {
+    warning("Missing sample file: ", filename)
+    return(NULL)
+  }
+  d <- read.csv(filename, stringsAsFactors = FALSE)
+  if (!"probability_A" %in% names(d)) {
+    stop("Sample file is missing probability_A: ", filename)
+  }
+  stopifnot(nrow(d) == 240L,
+            all(is.finite(d$probability_A)),
+            all(d$probability_A >= 0.25 & d$probability_A <= 0.75))
+  item_id <- if ("item_id" %in% names(d)) d$item_id else seq_len(nrow(d))
+  results <- do.call(rbind, lapply(seq_len(nrow(d)), function(i) {
+    x <- scenario_table(d$probability_A[i])
+    x$item_index <- i
+    x$item_id <- item_id[i]
+    x$method <- method
+    x
+  }))
+  rownames(results) <- NULL
+  results
+}
+
+random_results <- load_and_evaluate(random_file, "Random")
+spatial_results <- load_and_evaluate(spatial_file, "Spatially balanced")
+if (!is.null(random_results)) {
+  write.csv(random_results, file.path(out, "random_optimal_responses.csv"),
+            row.names = FALSE)
+}
+if (!is.null(spatial_results)) {
+  write.csv(spatial_results, file.path(out, "spatial_optimal_responses.csv"),
+            row.names = FALSE)
+}
+
+# 6. PLOTS ------------------------------------------------------------------
+# Plot the average of the 64 possible illustrative cases, grouped by how
+# many advisers guess A. Shaded/vertical ranges are min-max across
+# configurations of WHICH advisers (and reliabilities) guessed A.
+# These are NOT simulated behavioural responses or expected accuracies.
+
+summarise_counts <- function(prior_A) {
+  d <- scenario_table(prior_A)
+  do.call(rbind, lapply(0:6, function(k) {
+    z <- d[d$n_guess_A == k, ]
+    data.frame(prior_A = prior_A, n_guess_A = k,
+               mean_posterior_A = mean(z$posterior_A),
+               min_posterior_A = min(z$posterior_A),
+               max_posterior_A = max(z$posterior_A),
+               fraction_optimal_A = mean(z$optimal_choice == "A"),
+               n_sequences = nrow(z))
+  }))
+}
+
+prior_examples <- c(0.30, 0.40, 0.50, 0.60, 0.70)
+summary_counts <- do.call(rbind, lapply(prior_examples, summarise_counts))
+write.csv(summary_counts,
+          file.path(out, "optimal_response_by_number_of_A_guesses.csv"),
+          row.names = FALSE)
+
+pdf(file.path(out, "bayesian_optimal_response_plots.pdf"),
+    width = 11, height = 8, useDingbats = FALSE)
+par(mfrow = c(2, 3), mar = c(4.5, 4.5, 3.2, 1))
+for (p in prior_examples) {
+  z <- summary_counts[summary_counts$prior_A == p, ]
+  plot(z$n_guess_A, 100*z$mean_posterior_A,
+       type = "b", pch = 16, lwd = 2, ylim = c(0, 100), xlim = c(0, 6),
+       xlab = "Number of advisers guessing A (out of 6)",
+       ylab = "Optimal probability of A (%)",
+       main = paste0("Prior: ", 100*p, "% A"))
+  segments(z$n_guess_A, 100*z$min_posterior_A,
+           z$n_guess_A, 100*z$max_posterior_A, lwd = 2)
+  abline(h = 50, lty = 2, col = "grey50")
+  points(z$n_guess_A, 100*z$mean_posterior_A, pch = 16)
+}
+plot.new()
+text(0.5, 0.7, "Each point: average Bayesian posterior", cex = 1.1)
+text(0.5, 0.55, "Vertical bars: range across which advisers guessed A", cex = 0.9)
+text(0.5, 0.4, "Above 50%: choose A; below 50%: choose B", cex = 0.9)
+text(0.5, 0.25, "50%-reliable advisers contribute no evidence", cex = 0.9)
 dev.off()
 
-cat("Saved to:\n", output_file, "\n")
-cat("Number of original associations plotted:", nrow(d), "\n")
+cat("\nFiles saved to:\n", out, "\n")
+cat("\nTo evaluate ONE ACTUAL trial, use e.g.:\n")
+print(optimal_response(0.60,
+                       guesses = c("A", "B", "A", "B", "A", "B"),
+                       reliabilities = c(.50, .50, .55, .55, .65, .65)))
+
+# 7. EXPLICIT RELIABILITY, ADVISER COUNTS, AND PRIOR CONGRUENCE --------------
+# The six source reliabilities are fixed at 50,50,55,55,65,65 across
+# all 64 guess assignments. For a given number of A guesses, different
+# assignments can yield DIFFERENT optimal posteriors.
+# These are theoretical examples, not participant data or expected accuracy.
+
+# Helper: show one plot in PDF and PNG without relying on ggplot2.
+render_plot <- function(filename, plot_fun, width = 10, height = 6.5) {
+  pdf(file.path(out, paste0(filename, ".pdf")), width = width,
+      height = height, useDingbats = FALSE)
+  plot_fun()
+  dev.off()
+  png(file.path(out, paste0(filename, ".png")), width = width,
+      height = height, units = "in", res = 200)
+  plot_fun()
+  dev.off()
+}
+
+# PLOT A: Number guessing A (0 to 6), explicitly showing WHO agrees.
+# Colours = number of 65%-reliable sources predicting A (0,1,2).
+# Symbols = number of 55%-reliable sources predicting A (0,1,2).
+# Multiple points at the same x are distinct evidence combinations.
+show_all_assignments <- function() {
+  old <- par(no.readonly = TRUE); on.exit(par(old))
+  par(mfrow = c(1, 2), mar = c(5.2, 5.1, 3.2, 1.1), oma = c(0, 0, 1, 0))
+  colours <- c("#B65A20", "#397D9E", "#225F38")
+  symbols <- c(15, 16, 17)
+  for (p in c(0.40, 0.60)) {
+    d <- scenario_table(p)
+    # Small fixed offsets prevent repeated points overlapping exactly.
+    x <- d$n_guess_A + (d$n_A_55 - 1) * 0.085 +
+      (d$n_A_65 - 1) * 0.025
+    plot(x, 100 * d$posterior_A, xlim = c(-0.3, 6.3),
+         ylim = c(10, 90), xaxt = "n", pch = symbols[d$n_A_55 + 1],
+         col = colours[d$n_A_65 + 1], cex = 1.05,
+         xlab = "Number of advisers predicting A (out of 6)",
+         ylab = "Bayesian posterior P(A) (%)",
+         main = paste0("Prior: ", 100*p, "% A"))
+    axis(1, at = 0:6)
+    abline(h = 50, lty = 2, col = "grey50")
+  }
+  mtext("Same vote count can give different optimal responses", outer = TRUE,
+        line = -0.2, cex = 1.02)
+  par(xpd = NA)
+  legend("topleft", inset = c(-1.02, -0.06), bty = "n", cex = 0.74,
+         title = "Number of 65% advisers voting A",
+         legend = c("0", "1", "2"), col = colours, pch = 16)
+  # Legend directly in left panel instead of off-plot in saved files:
+  par(xpd = FALSE)
+  mtext("Point colour: # of 65% advisers voting A; point shape: # of 55% advisers voting A (square=0, circle=1, triangle=2)",
+        side = 1, outer = TRUE, line = -1, cex = 0.68)
+}
+
+# Use a slightly taller stand-alone plot, with explicit separate legend at bottom.
+show_all_assignments <- function() {
+  old <- par(no.readonly = TRUE); on.exit(par(old))
+  layout(matrix(c(1,2,3,3), nrow=2, byrow=TRUE), heights=c(5,1.5))
+  colours <- c("#B65A20", "#397D9E", "#225F38")
+  symbols <- c(15, 16, 17)
+  for (p in c(0.40, 0.60)) {
+    par(mar = c(4.7,5.1,3,1))
+    d <- scenario_table(p)
+    x <- d$n_guess_A + (d$n_A_55 - 1) * 0.085 +
+      (d$n_A_65 - 1) * 0.025
+    plot(x, 100*d$posterior_A, xlim=c(-0.3,6.3), ylim=c(10,90),
+         xaxt="n", pch=symbols[d$n_A_55+1], col=colours[d$n_A_65+1],
+         cex=1.05, xlab="Number of advisers predicting A (out of 6)",
+         ylab="Optimal posterior P(A) (%)",
+         main=paste0("Prior = ",100*p,"% occupation A"))
+    axis(1, at=0:6)
+    abline(h=50, lty=2, col="grey55")
+  }
+  par(mar=c(0,0,0,0)); plot.new()
+  legend("center", legend=c("0 at 65%", "1 at 65%", "2 at 65%",
+                            "0 at 55%", "1 at 55%", "2 at 55%"),
+         col=c(colours,rep("grey25",3)),
+         pch=c(rep(16,3),symbols), ncol=3, cex=0.95, bty="n",
+         title="Colour = number of 65%-reliable A advisers; shape = number of 55%-reliable A advisers")
+}
+render_plot("01_all_vote_counts_with_reliability", show_all_assignments,
+            width=12, height=7.8)
+
+# PLOT B: Hold NUMBER of advisers predicting A at four.
+# There are choose(6,4) = 15 distinct assignments with fixed reliability.
+# This isolates how assignment of reliability changes optimal probability.
+four_A <- rbind(
+  transform(subset(scenario_table(0.40), n_guess_A == 4),
+            prior_label="Prior 40% A"),
+  transform(subset(scenario_table(0.60), n_guess_A == 4),
+            prior_label="Prior 60% A")
+)
+write.csv(four_A, file.path(out,"four_A_two_B_reliability_combinations.csv"),
+          row.names=FALSE)
+
+show_four_A <- function() {
+  old <- par(no.readonly=TRUE); on.exit(par(old))
+  par(mar=c(5.6,5.2,3.8,1.5))
+  x <- four_A$n_A_65 + ifelse(four_A$prior_A == 0.40, -0.09, 0.09) +
+    (four_A$n_A_55-1)*0.035
+  plot(x, 100*four_A$posterior_A,
+       xlim=c(-0.35,2.35), ylim=c(20,90), xaxt="n",
+       col=ifelse(four_A$prior_A==0.40,"#B65A20","#225F84"),
+       pch=c(15,16,17)[four_A$n_A_55+1], cex=1.5,
+       xlab="Number of 65%-reliable advisers predicting A (out of 2)",
+       ylab="Optimal posterior P(A) (%)",
+       main="Exactly 4 advisers predict A and 2 predict B")
+  axis(1, at=0:2)
+  abline(h=50, lty=2, col="grey60")
+  legend("topleft",c("Prior: 40% A", "Prior: 60% A"),
+         col=c("#B65A20","#225F84"),pch=16,bty="n")
+  legend("bottomright",c("0 of the 55% advisers predict A",
+                         "1 of the 55% advisers predicts A",
+                         "2 of the 55% advisers predict A"),
+         pch=c(15,16,17),col="grey35",bty="n",cex=.77)
+}
+render_plot("02_four_A_two_B_reliability_matters",show_four_A)
+
+# PLOT C: Exact 4 A / 2 B with TWO controlled evidence conditions:
+# A-strong: A at 65,65,50,50; B at 55,55.
+# A-weak:   A at 55,55,50,50; B at 65,65.
+# Both have four A guesses and EXACTLY the same six reliabilities.
+# Compare different priors to see agreement vs conflict.
+g_strong_A <- c("A", "A", "B", "B", "A", "A")
+g_weak_A   <- c("A", "A", "A", "A", "B", "B")
+prior_grid <- seq(.25,.75,by=.005)
+posterior_strong <- vapply(prior_grid,function(p)
+  optimal_response(p,g_strong_A,reliabilities)$posterior_A,numeric(1))
+posterior_weak <- vapply(prior_grid,function(p)
+  optimal_response(p,g_weak_A,reliabilities)$posterior_A,numeric(1))
+
+prior_comparison <- data.frame(
+  prior_A=prior_grid,
+  posterior_A_stronger_A_advisers=posterior_strong,
+  posterior_A_weaker_A_advisers=posterior_weak,
+  prior_agrees_with_A_majority=prior_grid>0.5
+)
+write.csv(prior_comparison,file.path(out,"prior_agreement_vs_conflict.csv"),
+          row.names=FALSE)
+
+show_prior_agreement <- function() {
+  old <- par(no.readonly=TRUE); on.exit(par(old))
+  par(mar=c(5.1,5.4,3.8,1.2))
+  plot(100*prior_grid,100*posterior_strong,type="n",ylim=c(0,100),
+       xlim=c(25,75),xlab="Prior probability of A (%)",
+       ylab="Bayesian posterior P(A) (%)",
+       main="4 predict A, 2 predict B: agreement with prior")
+  usr <- par("usr")
+  rect(25,usr[3],50,usr[4],col=adjustcolor("#CD8954",alpha.f=.12),border=NA)
+  rect(50,usr[3],75,usr[4],col=adjustcolor("#548F62",alpha.f=.12),border=NA)
+  abline(h=50,v=50,lty=3,col="grey55")
+  lines(100*prior_grid,100*posterior_strong,lwd=2.8,col="#225F38")
+  lines(100*prior_grid,100*posterior_weak,lwd=2.8,col="#B65A20")
+  lines(100*prior_grid,100*prior_grid,lty=2,lwd=1.3,col="grey45")
+  text(36,95,"Prior favours B",cex=.89)
+  text(64,95,"Prior favours A",cex=.89)
+  legend("topleft",inset=c(0,.11),bty="n",cex=.88,
+         legend=c("4 A votes: 2 at 65%, 2 at 50%",
+                  "4 A votes: 2 at 55%, 2 at 50%",
+                  "Prior only (no advice)"),
+         col=c("#225F38","#B65A20","grey45"),
+         lty=c(1,1,2),lwd=c(2.8,2.8,1.3))
+}
+render_plot("03_prior_agreement_disagreement",show_prior_agreement)
+
+# Print specific worked examples (pA=40%,50%,60%) and export.
+worked_cases <- do.call(rbind,lapply(c(.40,.50,.60),function(p) {
+  a <- optimal_response(p,g_strong_A,reliabilities)
+  b <- optimal_response(p,g_weak_A,reliabilities)
+  a$condition <- "4 A, 2 B: A at 65% and 50%"
+  b$condition <- "4 A, 2 B: A at 55% and 50%"
+  rbind(a,b)
+}))
+write.csv(worked_cases,file.path(out,"worked_optimal_response_examples.csv"),
+          row.names=FALSE)
+cat("\nFOUR A vs TWO B: explicit reliability and prior comparison\n")
+print(worked_cases[,c("prior_A","condition","posterior_A","optimal_choice")],
+      row.names=FALSE)
+cat("\nNew plots: 01_all_vote_counts_with_reliability,",
+    "02_four_A_two_B_reliability_matters,",
+    "03_prior_agreement_disagreement (each as PDF and PNG)\n")
 
 
 
+
+
+
+
+
+
+
+
+
+
+# SIMULATED TYPICALITY, ADVISER RELIABILITY AND BAYESIAN ACCURACY
+# Base R only. No input files, packages, spreadsheets or fitted parameters.
+# Run the whole script. Output: one PDF containing seven pages of plots.
+# The simulated grid is an idealised design, not the real occupation inventory.
+# A 65% prior does NOT automatically give 80% accuracy: reliability matters.
+
+# 1. SETTINGS ---------------------------------------------------------------
+set.seed(123)
+output_folder <- file.path(path.expand("~"), "Desktop", "Bayesian_sampling_plots")
+dir.create(output_folder, recursive = TRUE, showWarnings = FALSE)
+pdf_file <- file.path(output_folder, "Bayesian_sampling_explained.pdf")
+
+scores <- seq(5, 95, by = 5)  # One artificial item at each A/B grid point.
+prior_min <- 0.25
+prior_max <- 0.75
+n_items <- 240
+n_datasets <- 500
+n_simulations <- 50000       # Independent simulated trials per benchmark.
+prior_values <- seq(0.25, 0.75, by = 0.005)
+red <- "#C85155"
+blue <- "#3679B8"
+teal <- "#008B8B"
+
+# A = 1; B = 0. Six columns = six advisers, each row = a prediction pattern.
+guesses <- as.matrix(expand.grid(rep(list(0:1), 6)))
+reliability_levels <- c(0.50, 0.55, 0.65)
+all_reliabilities <- as.matrix(expand.grid(rep(list(reliability_levels), 6)))
+
+# 2. EXACT PROBABILITIES ----------------------------------------------------
+# For one reliability sequence, multiply six prediction probabilities.
+# LA = P(predictions | A true); LB = P(predictions | B true).
+# If unanimous predictions are excluded, normalise within each reliability
+# sequence AND true occupation. This matches redrawing guesses while keeping
+# the already-drawn truth and reliabilities fixed.
+make_model <- function(reliabilities, exclude_same_reliability = FALSE,
+                       exclude_unanimous_predictions = FALSE) {
+  reliabilities <- as.matrix(reliabilities)
+  if (exclude_same_reliability) {
+    keep <- apply(reliabilities, 1, function(r) !all(r == r[1]))
+    reliabilities <- reliabilities[keep, , drop = FALSE]
+  }
+  g <- guesses
+  if (exclude_unanimous_predictions) {
+    g <- g[rowSums(g) > 0 & rowSums(g) < 6, , drop = FALSE]
+  }
+  nr <- nrow(reliabilities)
+  ng <- nrow(g)
+  stopifnot(nr > 0, ng > 0, ncol(reliabilities) == 6)
+  LA <- matrix(0, nr, ng)
+  LB <- matrix(0, nr, ng)
+  for (i in 1:nr) {
+    la <- rep(1, ng)
+    lb <- rep(1, ng)
+    for (k in 1:6) {
+      r <- reliabilities[i, k]
+      la <- la * ifelse(g[, k] == 1, r, 1 - r)
+      lb <- lb * ifelse(g[, k] == 0, r, 1 - r)
+    }
+    LA[i, ] <- la / sum(la)
+    LB[i, ] <- lb / sum(lb)
+  }
+  stopifnot(max(abs(rowSums(LA) - 1)) < 1e-10,
+            max(abs(rowSums(LB) - 1)) < 1e-10)
+  list(LA = LA, LB = LB, n_rel = nr)
+}
+
+# Exact optimal accuracy: choose the more probable answer in each situation.
+# p*LA and (1-p)*LB already include the probabilities of the predictions.
+# Divide by n_rel because retained reliability sequences are equally likely.
+expected_accuracy <- function(priors, model) {
+  result <- numeric(length(priors))
+  for (j in seq_along(priors)) {
+    p <- priors[j]
+    result[j] <- sum(pmax(p * model$LA, (1 - p) * model$LB)) / model$n_rel
+  }
+  result
+}
+
+# Posterior for a SPECIFIC sequence (not accuracy averaged across sequences).
+# Signed log evidence matches the normative version of compute_evidence():
+# alpha=alpha0=1; beta=beta0=lambda=0; prior supplied by the item.
+posterior_A <- function(priors, predictions, reliabilities) {
+  signed_evidence <- sum((2 * predictions - 1) * qlogis(reliabilities))
+  plogis(qlogis(priors) + signed_evidence)
+}
+
+# Baseline includes all 729 reliability sequences and all 64 predictions.
+# Separate comparisons below show the two different exclusion rules.
+mixed <- make_model(all_reliabilities)
+no_same <- make_model(all_reliabilities, exclude_same_reliability = TRUE)
+no_unanimous <- make_model(all_reliabilities,
+                           exclude_unanimous_predictions = TRUE)
+two_each <- make_model(matrix(c(.50, .50, .55, .55, .65, .65), nrow = 1))
+all_50 <- make_model(matrix(rep(.50, 6), nrow = 1))
+all_55 <- make_model(matrix(rep(.55, 6), nrow = 1))
+all_65 <- make_model(matrix(rep(.65, 6), nrow = 1))
+
+# Basic mathematical checks.
+stopifnot(mixed$n_rel == 729, no_same$n_rel == 726)
+stopifnot(abs(expected_accuracy(.5, all_50) - .5) < 1e-10)
+stopifnot(abs(expected_accuracy(.65, all_50) - .65) < 1e-10)
+stopifnot(abs(expected_accuracy(.65, all_65) - .800154265625) < 1e-9)
+stopifnot(max(abs(expected_accuracy(prior_values, mixed) -
+                    expected_accuracy(1 - prior_values, mixed))) < 1e-10)
+
+# 3. SIMULATED TYPICALITY GRID ----------------------------------------------
+grid <- expand.grid(score_A = scores, score_B = scores)
+grid$prior_A <- grid$score_A / (grid$score_A + grid$score_B)
+grid$eligible <- grid$prior_A >= prior_min & grid$prior_A <= prior_max
+eligible <- grid[grid$eligible, ]
+# Each retained point has equal weight: perfect coverage of this finite grid.
+eligible$accuracy <- expected_accuracy(eligible$prior_A, mixed)
+eligible$prior_only <- pmax(eligible$prior_A, 1 - eligible$prior_A)
+grid_mean <- mean(eligible$accuracy)
+
+# Repeated 240-item samples from this artificial grid, WITH replacement.
+# Replacement is intentional: this is a hypothetical sampling experiment,
+# not the unique-occupation-pair selection algorithm used for real items.
+sample_means <- numeric(n_datasets)
+sample_neutral <- numeric(n_datasets)
+for (i in 1:n_datasets) {
+  selected <- sample(1:nrow(eligible), n_items, replace = TRUE)
+  sample_means[i] <- mean(eligible$accuracy[selected])
+  p <- eligible$prior_A[selected]
+  sample_neutral[i] <- sum(p >= .45 & p <= .55)
+}
+
+# Independent Monte Carlo check of the exact, unrestricted mixed benchmark.
+# Generate truth, six reliabilities, six predictions, then make the MAP choice.
+simulated_accuracy <- numeric(2)
+benchmark_priors <- c(.50, .65)
+for (j in 1:2) {
+  p <- benchmark_priors[j]
+  truth <- rbinom(n_simulations, 1, p)
+  r <- matrix(sample(reliability_levels, n_simulations * 6, replace = TRUE),
+              nrow = n_simulations, ncol = 6)
+  predictions <- matrix(0, n_simulations, 6)
+  for (k in 1:6) {
+    correct <- runif(n_simulations) < r[, k]
+    predictions[, k] <- ifelse(correct, truth, 1 - truth)
+  }
+  D <- qlogis(p) + rowSums((2 * predictions - 1) * qlogis(r))
+  choice <- as.integer(D >= 0)  # Either choice is optimal at an exact tie.
+  simulated_accuracy[j] <- mean(choice == truth)
+}
+exact_check <- expected_accuracy(benchmark_priors, mixed)
+mc_se <- sqrt(exact_check * (1 - exact_check) / n_simulations)
+stopifnot(all(abs(simulated_accuracy - exact_check) < 6 * mc_se))
+
+# 4. PLOTTING HELPERS -------------------------------------------------------
+page <- function(title, subtitle, rows = 1, columns = 2) {
+  par(mfrow = c(rows, columns), mar = c(5, 5, 3, 1.5),
+      oma = c(2, 0, 5, 0), cex.axis = 1.1, cex.lab = 1.15, las = 1)
+  page_title <<- title
+  page_subtitle <<- subtitle
+}
+finish_page <- function() {
+  mtext(page_title, outer = TRUE, side = 3, line = 2.8, cex = 1.5, font = 2)
+  mtext(page_subtitle, outer = TRUE, side = 3, line = 1, cex = .95)
+}
+colours <- colorRampPalette(c(blue, "#E7E7E7", red))(101)
+colour_index <- function(p) 1 + round(100 * p)
+
+pdf(pdf_file, width = 14, height = 9, pointsize = 12, useDingbats = FALSE)
+
+# PAGE 1: What is a perfectly covered grid? ---------------------------------
+page("1. An evenly covered typicality grid",
+     "Artificial scores 5, 10, ..., 95. One item per grid point; retain priors between 25% and 75%.")
+plot(grid$score_A, grid$score_B, pch = 16, cex = .7, col = "grey85",
+     xlab = "Typicality of occupation A", ylab = "Typicality of occupation B",
+     xlim = c(0, 100), ylim = c(0, 100), asp = 1,
+     main = "Colour shows derived prior P(A)")
+points(eligible$score_A, eligible$score_B, pch = 16, cex = .8,
+       col = colours[colour_index(eligible$prior_A)])
+abline(0, 1, lty = 2, col = "grey40")
+legend("topleft", c("25%: favours B", "50%: equal", "75%: favours A", "Excluded"),
+       pch = 16, col = c(colours[26], colours[51], colours[76], "grey85"),
+       bty = "n", cex = .85)
+hist(100 * eligible$prior_A, breaks = seq(25, 75, 5), col = teal,
+     border = "white", xlab = "Derived prior probability of A (%)",
+     main = "Even grid does not mean even priors", ylab = "Number of grid points")
+mtext(paste(nrow(eligible), "eligible points. Priors = score A / (score A + score B)."),
+      outer = TRUE, side = 1, line = .5)
+
+finish_page()
+
+# PAGE 2: Explicit adviser predictions and reliabilities --------------------
+# The B-predicting advisers are ALWAYS 55%, so the A reliability comparison
+# changes only advisers supporting A. Counts are always out of six.
+page("2. Specific sequences: count, reliability and prior",
+     "Y-axis is posterior P(A), not mean accuracy. B-predicting advisers stay at 55% reliability.", 2, 2)
+for (n_A in c(4, 2)) {
+  for (r_A in c(.55, .65)) {
+    g <- c(rep(1, n_A), rep(0, 6 - n_A))
+    r <- c(rep(r_A, n_A), rep(.55, 6 - n_A))
+    q <- posterior_A(prior_values, g, r)
+    plot(100 * prior_values, 100 * q, type = "n", ylim = c(0, 100),
+         xlab = "Prior probability of A (%)", ylab = "Posterior probability of A (%)",
+         main = paste0(n_A, " A at ", 100 * r_A, "%; ", 6 - n_A, " B at 55%"))
+    rect(25, 0, 50, 100, col = adjustcolor(blue, .07), border = NA)
+    rect(50, 0, 75, 100, col = adjustcolor(red, .07), border = NA)
+    abline(h = 50, v = 50, col = "grey65", lty = 3)
+    lines(100 * prior_values, 100 * prior_values, col = "grey50", lty = 2)
+    lines(100 * prior_values, 100 * q, col = teal, lwd = 3)
+    # Label each of the six adviser predictions and its reliability.
+    xx <- seq(29, 71, length.out = 6)
+    points(xx, rep(93, 6), pch = 15, cex = 2.2, col = ifelse(g == 1, red, blue))
+    text(xx, rep(93, 6), ifelse(g == 1, "A", "B"), col = "white", cex = .65)
+    text(xx, rep(84, 6), paste0(100 * r, "%"), cex = .65)
+    points(c(35, 65), 100 * posterior_A(c(.35, .65), g, r), pch = 16, col = teal)
+  }
+}
+mtext("Dashed diagonal: prior only. Below 50% prior favours B; above 50% favours A. Reliability-weighted advice may oppose the majority.",
+      outer = TRUE, side = 1, line = .5, cex = .85)
+
+finish_page()
+
+# PAGE 3: Same ratio, same posterior even when both ratings are higher --------
+page("3. Typicality, posterior and average accuracy",
+     "Both-high and both-low ratings give identical predictions when their ratio is identical.")
+example_g <- c(1, 1, 1, 1, 0, 0)
+example_r <- c(.65, .65, .65, .65, .55, .55)
+q_grid <- posterior_A(eligible$prior_A, example_g, example_r)
+plot(eligible$score_A, eligible$score_B, pch = 15, cex = 1.1,
+     col = colours[colour_index(q_grid)], asp = 1, xlim = c(0, 100), ylim = c(0, 100),
+     xlab = "Typicality A", ylab = "Typicality B",
+     main = "Posterior: four A at 65%, two B at 55%")
+abline(0, 1, lty = 2)
+legend("topleft", paste0(c(50, 75, 95), "% posterior A"), pch = 15,
+       col = colours[colour_index(c(.5, .75, .95))], bty = "n", cex = .8)
+plot(100 * eligible$prior_A, 100 * eligible$accuracy, pch = 16,
+     col = adjustcolor(teal, .5), xlab = "Prior probability of A (%)",
+     ylab = "Expected optimal accuracy (%)", ylim = c(50, 85),
+     main = "Average across all adviser situations")
+lines(100 * prior_values, 100 * pmax(prior_values, 1 - prior_values),
+      lty = 2, col = "grey50", lwd = 2)
+abline(h = 100 * grid_mean, lty = 3, col = teal)
+legend("top", c("Prior + randomly drawn advisers", "Prior only",
+                paste0("Grid mean: ", round(100 * grid_mean, 1), "%")),
+       col = c(teal, "grey50", teal), lty = c(1, 2, 3), bty = "n", cex = .8)
+
+finish_page()
+
+# PAGE 4: Does a fixed 65% prior give 80% accuracy? ---------------------------
+models <- list(all_55, mixed, two_each, all_65)
+model_names <- c("Six 55% advisers", "Random 50/55/65%", "Two of each level", "Six 65% advisers")
+model_colours <- c("#A57623", teal, "#7564A6", red)
+benchmark <- matrix(0, 2, 4)
+page("4. A fixed 65% prior: the adviser mix determines accuracy",
+     "All predictions allowed here. These are hypothetical benchmarks, not a reconstruction of the old experiment.")
+plot(100 * prior_values, rep(50, length(prior_values)), type = "n",
+     ylim = c(50, 90), xlab = "Prior probability of A (%)",
+     ylab = "Expected optimal accuracy (%)", main = "Each line specifies all six reliabilities")
+for (i in 1:4) {
+  lines(100 * prior_values, 100 * expected_accuracy(prior_values, models[[i]]),
+        col = model_colours[i], lwd = 2.5, lty = i)
+  benchmark[, i] <- 100 * expected_accuracy(c(.50, .65), models[[i]])
+}
+abline(v = 65, lty = 3, col = "grey50")
+legend("bottomleft", model_names, col = model_colours, lty = 1:4, lwd = 2,
+       bty = "n", cex = .8)
+bp <- barplot(benchmark, beside = TRUE, ylim = c(0, 100),
+              names.arg = c("Six 55%", "Random mix", "Two each", "Six 65%"),
+              col = c("grey65", teal), ylab = "Expected optimal accuracy (%)",
+              main = "No prior advantage versus 65% prior", cex.names = .85)
+text(bp, benchmark + 3, paste0(round(benchmark, 1), "%"), cex = .8)
+abline(h = c(70, 80), lty = 3, col = "grey70")
+legend("topleft", c("50% prior", "65% prior"), fill = c("grey65", teal), bty = "n", cex = .85)
+
+finish_page()
+
+# PAGE 5: What the two exclusion rules actually do --------------------------
+page("5. Reliability restrictions and prediction restrictions are different",
+     "Uniform 50/55/65% draws. Excluding unanimous predictions keeps truth and reliabilities fixed while redrawing guesses.")
+rule_models <- list(mixed, no_same, no_unanimous)
+rule_names <- c("All 729 reliability sequences", "Exclude 3 identical-reliability sequences", "Exclude unanimous A/B predictions")
+rule_colours <- c(teal, "#A57623", "#7564A6")
+plot(100 * prior_values, rep(60, length(prior_values)), type = "n", ylim = c(60, 80),
+     xlab = "Prior probability of A (%)", ylab = "Expected optimal accuracy (%)",
+     main = "Compare the generative rules")
+for (i in 1:3) lines(100 * prior_values, 100 * expected_accuracy(prior_values, rule_models[[i]]),
+                     col = rule_colours[i], lty = i, lwd = 2)
+legend("top", rule_names, col = rule_colours, lty = 1:3, lwd = 2, bty = "n", cex = .7)
+base_curve <- expected_accuracy(prior_values, mixed)
+plot(100 * prior_values, 100 * (expected_accuracy(prior_values, no_same) - base_curve),
+     type = "l", col = rule_colours[2], lwd = 2, ylim = c(-1.5, .1),
+     xlab = "Prior probability of A (%)", ylab = "Change from unrestricted accuracy (points)",
+     main = "Small changes shown on a separate scale")
+lines(100 * prior_values, 100 * (expected_accuracy(prior_values, no_unanimous) - base_curve),
+      col = rule_colours[3], lwd = 2)
+abline(h = 0, lty = 3)
+legend("bottom", rule_names[2:3], col = rule_colours[2:3], lwd = 2, bty = "n", cex = .7)
+
+finish_page()
+
+# PAGE 6: Full grid versus repeated 240-item samples -------------------------
+page("6. What does sampling 240 simulated items change?",
+     "500 random samples WITH replacement from the eligible grid. This is not the real unique-pair sampling algorithm.")
+hist(100 * sample_means, breaks = 20, col = teal, border = "white",
+     xlab = "Mean expected accuracy across 240 items (%)", ylab = "Number of simulated samples",
+     main = "Variation due to selecting different items")
+abline(v = 100 * grid_mean, col = red, lwd = 2)
+legend("topright", paste0("Full-grid mean: ", round(100 * grid_mean, 2), "%"),
+       col = red, lwd = 2, bty = "n", cex = .85)
+hist(sample_neutral, breaks = 20, col = teal, border = "white",
+     xlab = "Number of items with 45-55% priors", ylab = "Number of simulated samples",
+     main = "Near-neutral priors in a 240-item sample")
+expected_neutral <- n_items * mean(eligible$prior_A >= .45 & eligible$prior_A <= .55)
+abline(v = expected_neutral, col = red, lwd = 2)
+mtext("Sampling changes the frequencies of priors; it does not change Bayesian accuracy at a fixed prior and adviser model.",
+      outer = TRUE, side = 1, line = .5, cex = .9)
+
+finish_page()
+
+# PAGE 7: Distribution of posterior responses, weighted by occurrence -------
+page("7. What final probabilities could an observer report?",
+     "All 729 reliability sequences; posterior bins weighted by their occurrence probabilities, not counted equally.")
+for (p in c(.50, .65)) {
+  joint_A <- p * mixed$LA
+  joint_B <- (1 - p) * mixed$LB
+  q <- as.vector(joint_A / (joint_A + joint_B))
+  weight <- as.vector(joint_A + joint_B) / mixed$n_rel
+  stopifnot(abs(sum(weight) - 1) < 1e-10, abs(sum(weight * q) - p) < 1e-10)
+  breaks <- seq(0, 1, .05)
+  bin <- cut(q, breaks, include.lowest = TRUE, labels = FALSE)
+  mass <- numeric(20)
+  for (j in 1:20) mass[j] <- sum(weight[bin == j])
+  plot(c(0, 100), c(0, 30), type = "n", xlab = "Posterior probability of A (%)",
+       ylab = "Probability of landing in this bin (%)", main = paste0("Prior = ", 100 * p, "% A"))
+  rect(100 * head(breaks, -1), 0, 100 * tail(breaks, -1), 100 * mass,
+       col = teal, border = "white")
+  abline(v = 50, lty = 2, col = "grey40")
+  abline(v = 100 * p, lty = 3, col = red)
+  legend("topleft", c("Choice boundary", "Prior"), col = c("grey40", red),
+         lty = c(2, 3), bty = "n", cex = .8)
+}
+mtext("Below 50%: choose B. Above 50%: choose A. For any fixed sequence, optimal conditional accuracy is max(posterior, 1 - posterior).",
+      outer = TRUE, side = 1, line = .5, cex = .8)
+
+finish_page()
+dev.off()
+
+# Console only: no Excel or CSV exports.
+cat("\nBenchmark accuracy (%):\n")
+rownames(benchmark) <- c("Prior 50%", "Prior 65%")
+colnames(benchmark) <- model_names
+print(round(benchmark, 2))
+cat("\nIndependent simulated trials check (%):\n")
+print(data.frame(prior = benchmark_priors, exact = 100 * exact_check,
+                 simulation = 100 * simulated_accuracy))
+cat("\nPDF saved to:\n", normalizePath(pdf_file), "\n")
+cat("The historical 70%/80% benchmark requires the old task's exact adviser-generation rules.\n")
 
 

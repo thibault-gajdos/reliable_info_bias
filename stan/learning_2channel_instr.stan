@@ -1,37 +1,6 @@
 // Two-channel learning model with instruction-based prior.
 //
-// Modifications:
-//   - delta is estimated separately for each participant in (0, 2).
-//   - rho is FIXED at 0.90 (not estimated).
-//   - Delta (the undirected exclusion band) is REMOVED.
-//   - instr = 3 (undirected) and instr = 4 (no instruction) both begin
-//     with the same uniform Beta(1,1) prior.
-//
-// Beliefs about the frequency p of Blue:
-//   instr = 1: rho * Uniform(0.5,1) + (1-rho) * Uniform(0,1).
-//   instr = 2: rho * Uniform(0,0.5) + (1-rho) * Uniform(0,1).
-//   instr = 3 or 4: Uniform(0,1), independent of rho.
-//
-// With rho=0.9, initial V_B = 0.725 (instr 1), 0.275 (instr 2),
-// and 0.500 (instr 3/4). Unlike rho=1, both halves of the prior
-// have positive support, so contradictory feedback can reverse the
-// learned base-rate belief.
-//
-// Updating rule: f_(t+1)(p) proportional to Pr(F_t|p) * f_t(p)^delta.
-// Discounted counts: N_B <- delta*N_B+F_t; N_R <- delta*N_R+(1-F_t).
-// Instruction contribution is weighted by pw = delta^(t-1).
-// Therefore f_t(p) is proportional to Beta(1+N_B,1+N_R)
-// multiplied by h_1(p)^pw, where h_1 is the instruction density.
-//
-// Decision prior channel: P = alpha0 * logit(V_B) + beta0.
-// Sample evidence: (alpha * logit(pi) + beta) * exp(lambda*(s-S)).
-//
-// Six estimated subject parameters: alpha, beta, lambda, alpha0,
-// beta0, delta. 
-//
-// CAUTION: delta > 1 amplifies past feedback and instruction terms;
-// counts can become extremely large over 240 decisions and cause
-// instability in Beta CDF calculations. Inspect diagnostics.
+
 
 functions {
   vector clamp_vector(vector x, real lo, real hi) {
@@ -55,7 +24,7 @@ functions {
     // No directional information: simple Beta posterior mean.
     if (instr == 3 || instr == 4) return m;
 
-    // Fixed instruction trust. Do not estimate rho.
+    // Fixed instruction trust 
     real rho = 0.90;
     real log_h_lo = (instr == 1) ? pw * log1m(rho) : pw * log1p(rho);
     real log_h_hi = (instr == 1) ? pw * log1p(rho) : pw * log1m(rho);
@@ -102,7 +71,7 @@ functions {
     p[3] = Phi_approx(mu_pr[3] + sigma_pr[3] * raw[3]);     // lambda
     p[4] = Phi_approx(mu_pr[4] + sigma_pr[4] * raw[4]) * 6; // alpha0
     p[5] = mu_pr[5] + sigma_pr[5] * raw[5];                 // beta0
-    p[6] = 2 * Phi_approx(mu_pr[6] + sigma_pr[6] * raw[6]); // delta (0,2)
+    p[6] = Phi_approx(mu_pr[6] + sigma_pr[6] * raw[6]);     // delta (0,1)
     p[7] = 0.90;                                            // rho FIXED
     return p;
   }
@@ -189,8 +158,8 @@ generated quantities {
   real mu_lambda = Phi_approx(mu_pr[3]);
   real mu_alpha0 = Phi_approx(mu_pr[4]) * 6;
   real mu_beta0  = mu_pr[5];
-  real mu_delta  = 2 * Phi_approx(mu_pr[6]);
-  real mu_rho    = 0.90;  // fixed; included for output compatibility
+  real mu_delta  = Phi_approx(mu_pr[6]);
+  real mu_rho    = 0.90;  // fixed
 
   matrix[N, 7] params;    // seventh column contains fixed rho=0.90
   array[N, T_max] real V_B = rep_array(-1.0, N, T_max);
@@ -226,3 +195,4 @@ generated quantities {
     }
   }
 }
+

@@ -29,7 +29,7 @@ functions {
       params[1] = Phi_approx(mu_pr[1] + sigma_pr[1] * param_raw[n, 1]) * 6;       // alpha
       params[2] = mu_pr[2] + sigma_pr[2] * param_raw[n, 2];                   // beta
       params[3] = Phi_approx(mu_pr[3] + sigma_pr[3] * param_raw[n, 3]);       // lambda
-      params[4] = Phi_approx(mu_pr[4] + sigma_pr[4] * param_raw[n, 4]) * 2.0; // delta [0,2]
+      params[4] = Phi_approx(mu_pr[4] + sigma_pr[4] * param_raw[n, 4]); // delta [0,1]
 
       real beliefcount_blue = 1.0; 
       real beliefcount_red = 1.0;  
@@ -137,7 +137,7 @@ generated quantities {
         ind_params[n, 1] = Phi_approx(mu_pr[1] + sigma_pr[1] * param_raw[n, 1]) * 6; 
         ind_params[n, 2] = mu_pr[2] + sigma_pr[2] * param_raw[n, 2];             
         ind_params[n, 3] = Phi_approx(mu_pr[3] + sigma_pr[3] * param_raw[n, 3]); 
-        ind_params[n, 4] = Phi_approx(mu_pr[4] + sigma_pr[4] * param_raw[n, 4]) * 2.0; 
+        ind_params[n, 4] = Phi_approx(mu_pr[4] + sigma_pr[4] * param_raw[n, 4]); 
 
         real beliefcount_blue = 1.0;
         real beliefcount_red = 1.0;
@@ -172,3 +172,14 @@ generated quantities {
         }
     }
 }
+
+
+
+
+
+
+
+
+
+
+

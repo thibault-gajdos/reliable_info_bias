@@ -2239,1117 +2239,6 @@ diagnostic_table %>%
 
 
 
-# ============================================================================
-# DIAGNOSTIC: chain separation in the five instruction-model groups
-# Uses the SAVED fitted models. Does not refit Stan or run LOO.
-# ============================================================================
-
-suppressPackageStartupMessages({
-  library(cmdstanr)
-  library(posterior)
-  library(dplyr)
-  library(tidyr)
-  library(ggplot2)
-  library(readr)
-})
-
-# 1. CONFIGURATION -- edit only if the local path differs.
-project_dir <- "/Users/bty615/Documents/GitHub/reliable_info_bias"
-fits_dir <- file.path(project_dir, "stan", "results", "fits", "exp11_unaware")
-output_dir <- file.path(project_dir, "stan", "results", "instruction_5groups_fixedDelta", "chain_diagnostics")
-dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-
-fit_files <- c(
-  "Implicit Unaware"    = "learning_leta_2channel_instr_unaware_exp11.rdata",
-  "Implicit Aware"      = "learning_leta_2channel_instr_aware_exp11.rdata",
-  "Explicit Undirected" = "learning_leta_2channel_instr_aware_exp12.rdata",
-  "Explicit True"       = "learning_leta_2channel_instr_truthful_exp13.rdata",
-  "Explicit Deceptive"  = "learning_leta_2channel_instr_deceptive_exp13.rdata"
-)
-
-pars <- c("mu_beta0", "mu_eta", "mu_alpha0", "mu_delta", "mu_rho")
-chain_colours <- c("1"="#d9887f", "2"="#7b9e53", "3"="#329fc1", "4"="#a17cce")
-
-# Optional expensive in-sample log-likelihood check for Exp12 only. NOT LOO.
-RUN_EXP12_LOG_LIK_CHECK <- FALSE
-
-all_draws <- list()
-all_diagnostics <- list()
-
-for (group_name in names(fit_files)) {
-  filename <- file.path(fits_dir, fit_files[[group_name]])
-  if (!file.exists(filename)) stop("Missing fit: ", filename)
-  message("Reading: ", group_name)
-  
-  env <- new.env(parent = globalenv())
-  load(filename, envir = env)
-  if (!exists("fit", envir = env, inherits = FALSE)) {
-    stop("The .rdata does not contain an object called 'fit': ", filename)
-  }
-  fit <- env$fit
-  
-  d <- fit$draws(variables = pars, format = "draws_df") |>
-    as_tibble() |>
-    mutate(group = group_name, chain = factor(.chain, levels = 1:4))
-  
-  all_draws[[group_name]] <- d
-  diag <- as_tibble(fit$summary(variables = pars)) |>
-    transmute(group = group_name, parameter = variable,
-              rhat = rhat, ess_bulk = ess_bulk, ess_tail = ess_tail)
-  all_diagnostics[[group_name]] <- diag
-  
-  if (RUN_EXP12_LOG_LIK_CHECK && group_name == "Explicit Undirected") {
-    message("Reading large log_lik array for Exp12: this needs additional RAM")
-    ll <- fit$draws(variables = "log_lik", format = "draws_array")
-    # ll dimensions: iterations x chains x observations
-    total_ll <- apply(ll, c(1, 2), sum)
-    per_chain_ll <- tibble(
-      group = group_name,
-      chain = seq_len(ncol(total_ll)),
-      in_sample_log_lik_mean = colMeans(total_ll),
-      in_sample_log_lik_sd = apply(total_ll, 2, sd)
-    )
-    write_csv(per_chain_ll, file.path(output_dir, "undirected_in_sample_loglik_by_chain.csv"))
-    rm(ll, total_ll)
-  }
-  
-  rm(env, fit)
-  gc(verbose = FALSE)
-}
-
-all_d <- bind_rows(all_draws)
-all_diag <- bind_rows(all_diagnostics)
-
-# 2. Chain-specific summaries -- helps reveal persistent offsets between chains.
-chain_summary <- all_d |>
-  group_by(group, chain) |>
-  summarise(across(all_of(pars),
-                   list(mean = mean, sd = sd), .names = "{.col}_{.fn}"),
-            n_draws = n(), .groups = "drop")
-write_csv(chain_summary, file.path(output_dir, "chain_specific_parameter_means.csv"))
-print(chain_summary, n = Inf, width = Inf)
-
-# 3. Within-chain vs pooled correlations for beta0 and eta.
-# A pooled correlation can be misleading if distinct chains form separate clusters.
-within_cor <- all_d |>
-  group_by(group, chain) |>
-  summarise(beta0_eta_cor = cor(mu_beta0, mu_eta), .groups = "drop")
-pooled_cor <- all_d |>
-  group_by(group) |>
-  summarise(pooled_beta0_eta_cor = cor(mu_beta0, mu_eta), .groups = "drop")
-write_csv(within_cor, file.path(output_dir, "within_chain_beta0_eta_correlations.csv"))
-write_csv(pooled_cor, file.path(output_dir, "pooled_beta0_eta_correlations.csv"))
-cat("\nWITHIN-CHAIN CORRELATIONS (beta0 versus eta):\n")
-print(within_cor, n = Inf)
-cat("\nPOOLED CORRELATIONS (do not use as convergence evidence):\n")
-print(pooled_cor, n = Inf)
-
-# 4. Convergence diagnostics for these five parameters in every group.
-write_csv(all_diag, file.path(output_dir, "key_parameter_rhat_ess.csv"))
-cat("\nR-HAT AND ESS BY GROUP:\n")
-print(all_diag, n = Inf)
-
-# 5. Scatterplots per group and combined across all five groups.
-make_plot <- function(data, x, y, title) {
-  ggplot(data, aes(x = .data[[x]], y = .data[[y]], colour = chain)) +
-    geom_point(alpha = 0.22, size = 0.7) +
-    scale_colour_manual(values = chain_colours, drop = FALSE) +
-    labs(title = title, x = x, y = y, colour = "Chain") +
-    theme_bw(base_size = 12) +
-    theme(panel.grid.minor = element_blank())
-}
-
-for (group_name in names(fit_files)) {
-  d <- filter(all_d, group == group_name)
-  stem <- gsub("[^a-z0-9]+", "_", tolower(group_name))
-  
-  p1 <- make_plot(d, "mu_beta0", "mu_eta", paste(group_name, "beta0 vs eta"))
-  p2 <- make_plot(d, "mu_beta0", "mu_alpha0", paste(group_name, "beta0 vs alpha0"))
-  ggsave(file.path(output_dir, paste0(stem, "_beta0_eta.png")), p1,
-         width = 8, height = 6, dpi = 300)
-  ggsave(file.path(output_dir, paste0(stem, "_beta0_alpha0.png")), p2,
-         width = 8, height = 6, dpi = 300)
-  
-  # rho does not enter the likelihood for the two uninstructed groups.
-  if (!group_name %in% c("Implicit Unaware", "Implicit Aware")) {
-    p3 <- make_plot(d, "mu_rho", "mu_delta", paste(group_name, "rho vs delta"))
-    ggsave(file.path(output_dir, paste0(stem, "_rho_delta.png")), p3,
-           width = 8, height = 6, dpi = 300)
-  }
-}
-
-p_all <- ggplot(all_d, aes(mu_beta0, mu_eta, colour = chain)) +
-  geom_point(alpha = 0.14, size = 0.55) +
-  facet_wrap(~ group, ncol = 3, scales = "free") +
-  scale_colour_manual(values = chain_colours) +
-  labs(title = "beta0 versus eta: five groups, coloured by MCMC chain",
-       x = expression(beta[0]), y = expression(eta), colour = "Chain") +
-  theme_bw(base_size = 11) +
-  theme(strip.text = element_text(face = "bold"), panel.grid.minor = element_blank())
-print(p_all)
-ggsave(file.path(output_dir, "ALL_five_groups_beta0_eta_by_chain.png"),
-       p_all, width = 15, height = 10, dpi = 300)
-
-cat("\nFinished. Results saved in:\n", output_dir, "\n")
-cat("No Stan models were refitted. No LOO comparison was performed.\n")
-
-
-
-
-
-
-
-# ============================================================================
-# DIAGNOSTIC: chain separation in the five instruction-model groups
-# Uses the SAVED fitted models. Does not refit Stan or run LOO.
-# ============================================================================
-
-suppressPackageStartupMessages({
-  library(cmdstanr)
-  library(posterior)
-  library(dplyr)
-  library(tidyr)
-  library(ggplot2)
-  library(readr)
-})
-
-# 1. CONFIGURATION -- edit only if the local path differs.
-project_dir <- "/Users/bty615/Documents/GitHub/reliable_info_bias"
-fits_dir <- file.path(project_dir, "stan", "results", "fits", "exp11_unaware")
-output_dir <- file.path(project_dir, "stan", "results", "instruction_5groups_fixedDelta", "chain_diagnostics")
-dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-
-fit_files <- c(
-  "Implicit Unaware"    = "learning_leta_2channel_instr_unaware_exp11.rdata",
-  "Implicit Aware"      = "learning_leta_2channel_instr_aware_exp11.rdata",
-  "Explicit Undirected" = "learning_leta_2channel_instr_aware_exp12.rdata",
-  "Explicit True"       = "learning_leta_2channel_instr_truthful_exp13.rdata",
-  "Explicit Deceptive"  = "learning_leta_2channel_instr_deceptive_exp13.rdata"
-)
-
-pars <- c("mu_beta0", "mu_eta", "mu_alpha0", "mu_delta", "mu_rho")
-chain_colours <- c("1"="#d9887f", "2"="#7b9e53", "3"="#329fc1", "4"="#a17cce")
-
-# Optional expensive in-sample log-likelihood check for Exp12 only. NOT LOO.
-RUN_EXP12_LOG_LIK_CHECK <- FALSE
-
-all_draws <- list()
-all_diagnostics <- list()
-
-for (group_name in names(fit_files)) {
-  filename <- file.path(fits_dir, fit_files[[group_name]])
-  if (!file.exists(filename)) stop("Missing fit: ", filename)
-  message("Reading: ", group_name)
-  
-  env <- new.env(parent = globalenv())
-  load(filename, envir = env)
-  if (!exists("fit", envir = env, inherits = FALSE)) {
-    stop("The .rdata does not contain an object called 'fit': ", filename)
-  }
-  fit <- env$fit
-  
-  d <- fit$draws(variables = pars, format = "draws_df") |>
-    as_tibble() |>
-    mutate(group = group_name, chain = factor(.chain, levels = 1:4))
-  
-  all_draws[[group_name]] <- d
-  diag <- as_tibble(fit$summary(variables = pars)) |>
-    transmute(group = group_name, parameter = variable,
-              rhat = rhat, ess_bulk = ess_bulk, ess_tail = ess_tail)
-  all_diagnostics[[group_name]] <- diag
-  
-  if (RUN_EXP12_LOG_LIK_CHECK && group_name == "Explicit Undirected") {
-    message("Reading large log_lik array for Exp12: this needs additional RAM")
-    ll <- fit$draws(variables = "log_lik", format = "draws_array")
-    # ll dimensions: iterations x chains x observations
-    total_ll <- apply(ll, c(1, 2), sum)
-    per_chain_ll <- tibble(
-      group = group_name,
-      chain = seq_len(ncol(total_ll)),
-      in_sample_log_lik_mean = colMeans(total_ll),
-      in_sample_log_lik_sd = apply(total_ll, 2, sd)
-    )
-    write_csv(per_chain_ll, file.path(output_dir, "undirected_in_sample_loglik_by_chain.csv"))
-    rm(ll, total_ll)
-  }
-  
-  rm(env, fit)
-  gc(verbose = FALSE)
-}
-
-all_d <- bind_rows(all_draws)
-all_diag <- bind_rows(all_diagnostics)
-
-# 2. Chain-specific summaries -- helps reveal persistent offsets between chains.
-chain_summary <- all_d |>
-  group_by(group, chain) |>
-  summarise(across(all_of(pars),
-                   list(mean = mean, sd = sd), .names = "{.col}_{.fn}"),
-            n_draws = n(), .groups = "drop")
-write_csv(chain_summary, file.path(output_dir, "chain_specific_parameter_means.csv"))
-print(chain_summary, n = Inf, width = Inf)
-
-# 3. Within-chain vs pooled correlations for beta0 and eta.
-# A pooled correlation can be misleading if distinct chains form separate clusters.
-within_cor <- all_d |>
-  group_by(group, chain) |>
-  summarise(beta0_eta_cor = cor(mu_beta0, mu_eta), .groups = "drop")
-pooled_cor <- all_d |>
-  group_by(group) |>
-  summarise(pooled_beta0_eta_cor = cor(mu_beta0, mu_eta), .groups = "drop")
-write_csv(within_cor, file.path(output_dir, "within_chain_beta0_eta_correlations.csv"))
-write_csv(pooled_cor, file.path(output_dir, "pooled_beta0_eta_correlations.csv"))
-cat("\nWITHIN-CHAIN CORRELATIONS (beta0 versus eta):\n")
-print(within_cor, n = Inf)
-cat("\nPOOLED CORRELATIONS (do not use as convergence evidence):\n")
-print(pooled_cor, n = Inf)
-
-# 4. Convergence diagnostics for these five parameters in every group.
-write_csv(all_diag, file.path(output_dir, "key_parameter_rhat_ess.csv"))
-cat("\nR-HAT AND ESS BY GROUP:\n")
-print(all_diag, n = Inf)
-
-# 5. Scatterplots per group and combined across all five groups.
-make_plot <- function(data, x, y, title) {
-  ggplot(data, aes(x = .data[[x]], y = .data[[y]], colour = chain)) +
-    geom_point(alpha = 0.22, size = 0.7) +
-    scale_colour_manual(values = chain_colours, drop = FALSE) +
-    labs(title = title, x = x, y = y, colour = "Chain") +
-    theme_bw(base_size = 12) +
-    theme(panel.grid.minor = element_blank())
-}
-
-for (group_name in names(fit_files)) {
-  d <- filter(all_d, group == group_name)
-  stem <- gsub("[^a-z0-9]+", "_", tolower(group_name))
-  
-  p1 <- make_plot(d, "mu_beta0", "mu_eta", paste(group_name, "beta0 vs eta"))
-  p2 <- make_plot(d, "mu_beta0", "mu_alpha0", paste(group_name, "beta0 vs alpha0"))
-  ggsave(file.path(output_dir, paste0(stem, "_beta0_eta.png")), p1,
-         width = 8, height = 6, dpi = 300)
-  ggsave(file.path(output_dir, paste0(stem, "_beta0_alpha0.png")), p2,
-         width = 8, height = 6, dpi = 300)
-  
-  # rho does not enter the likelihood for the two uninstructed groups.
-  if (!group_name %in% c("Implicit Unaware", "Implicit Aware")) {
-    p3 <- make_plot(d, "mu_rho", "mu_delta", paste(group_name, "rho vs delta"))
-    ggsave(file.path(output_dir, paste0(stem, "_rho_delta.png")), p3,
-           width = 8, height = 6, dpi = 300)
-  }
-}
-
-p_all <- ggplot(all_d, aes(mu_beta0, mu_eta, colour = chain)) +
-  geom_point(alpha = 0.14, size = 0.55) +
-  facet_wrap(~ group, ncol = 3, scales = "free") +
-  scale_colour_manual(values = chain_colours) +
-  labs(title = "beta0 versus eta: five groups, coloured by MCMC chain",
-       x = expression(beta[0]), y = expression(eta), colour = "Chain") +
-  theme_bw(base_size = 11) +
-  theme(strip.text = element_text(face = "bold"), panel.grid.minor = element_blank())
-print(p_all)
-ggsave(file.path(output_dir, "ALL_five_groups_beta0_eta_by_chain.png"),
-       p_all, width = 15, height = 10, dpi = 300)
-
-cat("\nFinished. Results saved in:\n", output_dir, "\n")
-cat("No Stan models were refitted. No LOO comparison was performed.\n")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-library(cmdstanr)
-library(posterior)
-library(dplyr)
-library(ggplot2)
-
-# Location of your five fitted instruction models
-fits_dir <- paste0(
-  "/Users/bty615/Documents/GitHub/reliable_info_bias/",
-  "stan/results/fits/exp11_unaware"
-)
-
-file <- file.path(
-  fits_dir,
-  "learning_leta_2channel_instr_aware_exp12.rdata"
-)
-
-# Load the fitted model
-e <- new.env(parent = globalenv())
-load(file, envir = e)
-fit <- e$fit
-
-# Only load the five relevant group parameters
-pars <- c(
-  "mu_beta0",
-  "mu_eta",
-  "mu_alpha0",
-  "mu_delta",
-  "mu_rho"
-)
-
-d <- fit$draws(
-  variables = pars,
-  format = "draws_df"
-) |>
-  as_tibble()
-
-d$chain <- factor(d$.chain)
-
-# --------------------------------------------------
-# 1. Chain-specific parameter means
-# --------------------------------------------------
-
-chain_means <- d |>
-  group_by(chain) |>
-  summarise(
-    across(all_of(pars), mean),
-    .groups = "drop"
-  )
-
-print(chain_means, width = Inf)
-
-# --------------------------------------------------
-# 2. beta0 versus eta
-# --------------------------------------------------
-
-p1 <- ggplot(
-  d,
-  aes(
-    x = mu_beta0,
-    y = mu_eta,
-    colour = chain
-  )
-) +
-  geom_point(alpha = 0.20, size = 0.65) +
-  theme_bw(base_size = 13) +
-  labs(
-    title = "Undirected: beta0 versus eta",
-    x = expression(beta[0]),
-    y = expression(eta),
-    colour = "Chain"
-  )
-
-print(p1)
-
-# --------------------------------------------------
-# 3. beta0 versus alpha0
-# --------------------------------------------------
-
-p2 <- ggplot(
-  d,
-  aes(
-    x = mu_beta0,
-    y = mu_alpha0,
-    colour = chain
-  )
-) +
-  geom_point(alpha = 0.20, size = 0.65) +
-  theme_bw(base_size = 13) +
-  labs(
-    title = "Undirected: beta0 versus alpha0",
-    x = expression(beta[0]),
-    y = expression(alpha[0]),
-    colour = "Chain"
-  )
-
-print(p2)
-
-# --------------------------------------------------
-# 4. rho versus delta
-# --------------------------------------------------
-
-p3 <- ggplot(
-  d,
-  aes(
-    x = mu_rho,
-    y = mu_delta,
-    colour = chain
-  )
-) +
-  geom_point(alpha = 0.20, size = 0.65) +
-  theme_bw(base_size = 13) +
-  labs(
-    title = "Undirected: rho versus delta",
-    x = expression(rho),
-    y = expression(delta),
-    colour = "Chain"
-  )
-
-print(p3)
-
-# Save the figures
-output_dir <- file.path(
-  dirname(fits_dir),
-  "undirected_diagnostics"
-)
-
-dir.create(
-  output_dir,
-  recursive = TRUE,
-  showWarnings = FALSE
-)
-
-ggsave(file.path(output_dir, "beta0_eta.png"),
-       p1, width = 8, height = 6, dpi = 300)
-
-ggsave(file.path(output_dir, "beta0_alpha0.png"),
-       p2, width = 8, height = 6, dpi = 300)
-
-ggsave(file.path(output_dir, "rho_delta.png"),
-       p3, width = 8, height = 6, dpi = 300)
-
-
-
-
-
-
-
-library(bayesplot)
-library(ggplot2)
-
-fits_dir <- "/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware"
-
-e <- new.env(parent = globalenv())
-
-load(
-  file.path(
-    fits_dir,
-    "learning_leta_2channel_instr_aware_exp12.rdata"
-  ),
-  envir = e
-)
-
-fit <- e$fit
-
-parameters <- c(
-  "mu_beta0",
-  "mu_eta",
-  "mu_alpha0",
-  "mu_delta",
-  "mu_rho"
-)
-
-draws <- fit$draws(
-  variables = parameters,
-  format = "draws_array"
-)
-
-p <- mcmc_trace(as.array(draws))
-
-print(p)
-
-ggsave(
-  "undirected_problem_parameters_trace.png",
-  p,
-  width = 14,
-  height = 10,
-  dpi = 300
-)
-
-
-
-
-
-# ============================================================================
-# INSTRUCTION MODEL ANALYSIS — FIVE BASE-RATE GROUPS
-# Uses the model learning_leta_2channel_instr.stan
-# Undirected Exp12: Delta FIXED at 0.10 (NOT an estimated posterior)
-# All five .rdata fit files are in ONE folder.
-# This script reads fits; it does not run MCMC or overwrite existing fits.
-# ============================================================================
-rm(list = ls(all.names = TRUE))
-suppressPackageStartupMessages({
-  library(tidyverse)
-  library(posterior)
-  library(cmdstanr)
-})
-
-# 1. FILE PATHS — adjust this block only if your folder is elsewhere
-project_dir <- "/Users/bty615/Documents/GitHub/reliable_info_bias"
-fits_dir <- file.path(project_dir, "stan", "results", "fits", "exp11_unaware")
-results_dir <- file.path(project_dir, "stan", "results", "instruction_5groups_fixedDelta")
-figure_dir <- file.path(results_dir, "figures")
-table_dir <- file.path(results_dir, "tables")
-dir.create(figure_dir, recursive = TRUE, showWarnings = FALSE)
-dir.create(table_dir, recursive = TRUE, showWarnings = FALSE)
-
-fit_files <- c(
-  "Implicit Unaware" = "learning_leta_2channel_instr_unaware_exp11.rdata",
-  "Implicit Aware" = "learning_leta_2channel_instr_aware_exp11.rdata",
-  "Explicit Undirected" = "learning_leta_2channel_instr_aware_exp12.rdata",
-  "Explicit True" = "learning_leta_2channel_instr_truthful_exp13.rdata",
-  "Explicit Deceptive" = "learning_leta_2channel_instr_deceptive_exp13.rdata"
-)
-missing_files <- file.path(fits_dir, fit_files)[!file.exists(file.path(fits_dir, fit_files))]
-if (length(missing_files)) stop("Missing fit files:\n", paste(missing_files, collapse = "\n"),
-                                "\nUpdate fits_dir or fit_files at the top of this script.")
-
-group_cols <- c("Implicit Unaware" = "#F4A3A3", "Implicit Aware" = "#8FD694",
-                "Explicit Undirected" = "#E69F00", "Explicit True" = "#1B7837",
-                "Explicit Deceptive" = "#8B0000")
-param_labels <- c(mu_alpha="alpha", mu_beta="beta", mu_lambda="lambda", mu_delta="delta",
-                  mu_eta="eta", mu_alpha0="alpha[0]", mu_beta0="beta[0]", mu_rho="rho")
-param_order <- names(param_labels)
-reference <- c(mu_alpha=1, mu_beta=0, mu_lambda=0, mu_delta=1,
-               mu_eta=0, mu_alpha0=1, mu_beta0=0, mu_rho=0)
-
-save_plot <- function(p, stem, w=12, h=7) {
-  print(p)
-  ggsave(file.path(figure_dir, paste0(stem, ".png")), p, width=w, height=h, dpi=300)
-  ggsave(file.path(figure_dir, paste0(stem, ".pdf")), p, width=w, height=h)
-}
-plot_theme <- theme_bw(base_size=13) + theme(panel.grid.minor=element_blank(),
-                                             strip.text=element_text(face="bold"), legend.position="bottom", legend.title=element_blank())
-
-# 2. LOAD GROUP-LEVEL GENERATED PARAMETERS
-# Only these 8 named quantities are loaded, avoiding very large log_lik/V_B arrays.
-read_group <- function(filename, group_name) {
-  env <- new.env(parent=globalenv())
-  load(file.path(fits_dir, filename), envir=env)
-  if (!exists("fit", envir=env, inherits=FALSE)) stop("No 'fit' object in ", filename)
-  fit <- env$fit
-  available <- fit$metadata()$model_params
-  missing <- setdiff(param_order, available)
-  if (length(missing)) stop("Missing parameters in ", filename, ": ", paste(missing, collapse=", "))
-  d <- fit$draws(variables=param_order, format="draws_df") |> as_tibble()
-  if (!all(is.finite(as.matrix(d[, param_order])))) stop("Non-finite group draws in ", filename)
-  cat(sprintf("Loaded %-22s: %d posterior draws\n", group_name, nrow(d)))
-  d |> select(all_of(param_order)) |>
-    mutate(group=group_name, draw_id=row_number(), .before=1)
-}
-
-draws <- purrr::imap_dfr(fit_files, read_group) |>
-  mutate(group=factor(group, levels=names(fit_files)))
-
-# rho in instr=4 (no instruction) does not enter the likelihood: do not interpret it.
-draws_long <- draws |>
-  pivot_longer(cols=all_of(param_order), names_to="parameter", values_to="value") |>
-  filter(!(parameter == "mu_rho" & group %in% c("Implicit Unaware", "Implicit Aware"))) |>
-  mutate(parameter=factor(parameter, levels=param_order),
-         parameter_label=unname(param_labels[as.character(parameter)]))
-
-# 3. PARAMETER POSTERIORS: densities and box plots
-p_density <- ggplot(draws_long, aes(value, colour=group, fill=group)) +
-  geom_density(alpha=.18, linewidth=.65) +
-  facet_wrap(~parameter, scales="free", ncol=4,
-             labeller=as_labeller(param_labels, default=label_parsed)) +
-  scale_colour_manual(values=group_cols) + scale_fill_manual(values=group_cols) +
-  labs(title="Instruction-model group parameter posteriors", x="Parameter value", y="Density") + plot_theme
-save_plot(p_density, "01_group_parameter_posteriors", 15, 9)
-
-p_boxes <- ggplot(draws_long, aes(group, value, fill=group)) +
-  geom_boxplot(outlier.shape=NA, width=.65) +
-  facet_wrap(~parameter, scales="free_y", ncol=4,
-             labeller=as_labeller(param_labels, default=label_parsed)) +
-  scale_fill_manual(values=group_cols) +
-  scale_x_discrete(labels=function(x) stringr::str_wrap(x, width=12)) +
-  labs(title="Group-level posterior distributions (boxes summarise draws)", x=NULL, y="Parameter value") +
-  plot_theme + theme(legend.position="none", axis.text.x=element_text(size=7, angle=35, hjust=1))
-save_plot(p_boxes, "02_group_parameter_boxplots", 16, 10)
-
-# 4. DISTORTION CURVES, transforming PAIRED posterior draws
-# Sample evidence: logit(pi_subjective) = alpha logit(pi_true) + beta
-# Prior channel: logit(V_subjective) = alpha0 logit(V_B) + beta0
-make_curve <- function(alpha_col, beta_col, values) {
-  map_dfr(levels(draws$group), function(g) {
-    d <- filter(draws, group==g)
-    map_dfr(values, function(x) {
-      yy <- 100 * plogis(d[[alpha_col]] * qlogis(x/100) + d[[beta_col]])
-      tibble(group=g, x=x, mean=mean(yy), lower=unname(quantile(yy,.025)),
-             upper=unname(quantile(yy,.975)))
-    })
-  }) |> mutate(group=factor(group, levels=names(fit_files)))
-}
-x_grid <- sort(unique(c(seq(.1,99.9,length.out=301),50,55,65)))
-evidence_curve <- make_curve("mu_alpha", "mu_beta", x_grid)
-prior_curve <- make_curve("mu_alpha0", "mu_beta0", x_grid)
-plot_curve <- function(dd, title, xlabel) {
-  ggplot(dd, aes(x, mean, colour=group, fill=group)) +
-    geom_abline(slope=1, intercept=0, linetype="dashed", colour="black") +
-    geom_ribbon(aes(ymin=lower,ymax=upper), alpha=.12, colour=NA) +
-    geom_line(linewidth=1.1) +
-    scale_colour_manual(values=group_cols) + scale_fill_manual(values=group_cols) +
-    coord_fixed(xlim=c(0,100), ylim=c(0,100)) +
-    labs(title=title, subtitle="Posterior mean and pointwise 95% credible interval",
-         x=xlabel, y="Transformed probability (%)") + plot_theme
-}
-p_ev <- plot_curve(evidence_curve, "Evidence reliability distortion", "Presented reliability (%)") +
-  geom_point(data=filter(evidence_curve, x %in% c(50,55,65)), size=2)
-p_pr <- plot_curve(prior_curve, "Prior-belief distortion", "Belief V_B before decision-channel transformation (%)")
-save_plot(p_ev, "03_evidence_distortion", 9, 8)
-save_plot(p_pr, "04_prior_distortion", 9, 8)
-write_csv(filter(evidence_curve, x %in% c(50,55,65)), file.path(table_dir,"evidence_reliability_50_55_65.csv"))
-write_csv(prior_curve, file.path(table_dir,"prior_distortion_curve.csv"))
-
-# 5. SIX-POSITION RECENCY WEIGHTS (relative to final sample)
-weights <- map_dfr(levels(draws$group), function(g) {
-  d <- filter(draws, group==g)
-  map_dfr(1:6, function(s) {
-    v <- exp(d$mu_lambda * (s-6))
-    tibble(group=g, position=s, mean=mean(v), lower=unname(quantile(v,.025)),
-           upper=unname(quantile(v,.975)))
-  })
-}) |> mutate(group=factor(group, levels=names(fit_files)))
-p_weights <- ggplot(weights, aes(position, mean, colour=group, fill=group)) +
-  geom_ribbon(aes(ymin=lower,ymax=upper), alpha=.12, colour=NA) +
-  geom_line(linewidth=1) + geom_point(size=2) +
-  scale_x_continuous(breaks=1:6) + scale_colour_manual(values=group_cols) +
-  scale_fill_manual(values=group_cols) +
-  labs(title="Sequential-position weighting", x="Sample position",
-       y="Weight relative to sample 6") + plot_theme
-save_plot(p_weights, "05_sequential_position_weights", 10, 7)
-write_csv(weights, file.path(table_dir, "sequential_position_weights.csv"))
-
-# 6. SUMMARY TABLES
-summaries <- draws_long |>
-  group_by(group, parameter, parameter_label) |>
-  summarise(mean=mean(value), median=median(value), sd=sd(value),
-            lower95=unname(quantile(value,.025)), upper95=unname(quantile(value,.975)),
-            .groups="drop")
-write_csv(summaries, file.path(table_dir, "group_posterior_summaries.csv"))
-writeup <- summaries |>
-  mutate(result=sprintf("%.3f [%.3f, %.3f]",mean,lower95,upper95)) |>
-  select(group, parameter_label, result) |>
-  pivot_wider(names_from=parameter_label, values_from=result)
-write_csv(writeup, file.path(table_dir, "group_posterior_writeup.csv"))
-cat("\nGROUP-LEVEL POSTERIOR SUMMARIES:\n")
-print(summaries, n=Inf)
-
-ref_stats <- draws_long |>
-  mutate(reference=unname(reference[as.character(parameter)])) |>
-  group_by(group, parameter, reference) |>
-  summarise(prob_above=mean(value>reference), prob_below=mean(value<reference),
-            lower95=unname(quantile(value,.025)), upper95=unname(quantile(value,.975)),
-            .groups="drop")
-write_csv(ref_stats, file.path(table_dir, "posterior_reference_probabilities.csv"))
-
-# 7. INDEPENDENT-GROUP PAIRWISE CONTRASTS
-# Draws are independently fitted; randomly pair draws from different groups.
-set.seed(12345)
-pairs <- combn(names(fit_files), 2, simplify=FALSE)
-contrasts <- map_dfr(param_order, function(par) {
-  map_dfr(pairs, function(pair) {
-    a <- draws_long |> filter(group==pair[1], parameter==par) |> pull(value)
-    b <- draws_long |> filter(group==pair[2], parameter==par) |> pull(value)
-    if (!length(a) || !length(b)) return(tibble())
-    n <- min(length(a),length(b))
-    diff <- sample(a,n) - sample(b,n)
-    tibble(parameter=par, group1=pair[1], group2=pair[2],
-           mean_difference=mean(diff), lower95=unname(quantile(diff,.025)),
-           upper95=unname(quantile(diff,.975)),
-           p_group1_greater=mean(diff>0))
-  })
-})
-write_csv(contrasts, file.path(table_dir, "pairwise_group_posterior_contrasts.csv"))
-
-# 8. UNDIRECTED RHO–DELTA ASSOCIATION (group mean draws, NOT individual parameters)
-u <- filter(draws, group=="Explicit Undirected")
-association <- cor(u$mu_rho, u$mu_delta)
-write_csv(tibble(group="Explicit Undirected", delta_fixed=.10,
-                 rho_delta_posterior_correlation=association),
-          file.path(table_dir, "undirected_rho_delta_association.csv"))
-p_corr <- ggplot(u, aes(mu_rho,mu_delta)) +
-  geom_point(alpha=.08, size=.65, colour="#E69F00") +
-  geom_density_2d(colour="#9B6700", linewidth=.45) +
-  labs(title="Undirected: posterior association of group-level rho and delta",
-       subtitle=paste0("Delta fixed at 0.10; correlation = ", round(association,3)),
-       x="Group-level rho", y="Group-level delta") + plot_theme
-save_plot(p_corr, "06_undirected_rho_delta_posterior_association", 8, 6)
-
-# 9. SAMPLER DIAGNOSTICS (group-level variables only)
-diag_rows <- purrr::imap_dfr(fit_files, function(filename, group_name) {
-  env <- new.env(parent=globalenv())
-  load(file.path(fits_dir,filename), envir=env)
-  s <- env$fit$summary(variables=param_order)
-  tibble(group=group_name, parameter=s$variable, rhat=s$rhat,
-         ess_bulk=s$ess_bulk, ess_tail=s$ess_tail)
-})
-write_csv(diag_rows, file.path(table_dir, "sampler_diagnostics_group_parameters.csv"))
-cat("\nMaximum R-hat by group (check all >1.01):\n")
-print(diag_rows |> group_by(group) |> summarise(max_rhat=max(rhat,na.rm=TRUE),
-                                                min_bulk_ess=min(ess_bulk,na.rm=TRUE),
-                                                .groups="drop"))
-
-cat("\nFixed Delta for Exp12 = 0.10 (NOT estimated).\n")
-cat("Do not interpret rho for uninstructed groups (instr=4).\n")
-cat("Posterior prior distortion uses alpha0/beta0 on V_B, not on the initial prior distribution itself.\n")
-cat("LOO scores from different participant groups are not directly comparable.\n")
-cat("\nFinished. Figures: ",figure_dir,"\nTables: ",table_dir,"\n",sep="")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-suppressPackageStartupMessages({
-  library(tidyverse)
-  library(posterior)
-  library(cmdstanr)
-})
-
-# ============================================================
-# 1. PATHS AND FILES
-# ============================================================
-
-project_dir <- "/Users/bty615/Documents/GitHub/reliable_info_bias"
-
-# Same folder as your original plotting script
-fits_dir <- file.path(
-  project_dir, "stan", "results", "fits", "exp11_unaware"
-)
-
-figure_dir <- file.path(
-  project_dir, "stan", "results", "figures", "instruction_model"
-)
-
-dir.create(figure_dir, recursive = TRUE, showWarnings = FALSE)
-
-fit_files <- c(
-  "Implicit Unaware" =
-    "learning_leta_2channel_instr_unaware_exp11.rdata",
-  "Implicit Aware" =
-    "learning_leta_2channel_instr_aware_exp11.rdata",
-  "Explicit Undirected" =
-    "learning_leta_2channel_instr_aware_exp12.rdata",
-  "Explicit True" =
-    "learning_leta_2channel_instr_truthful_exp13.rdata",
-  "Explicit Deceptive" =
-    "learning_leta_2channel_instr_deceptive_exp13.rdata"
-)
-
-group_cols <- c(
-  "Implicit Unaware"    = "#F4A3A3",
-  "Implicit Aware"      = "#8FD694",
-  "Explicit Undirected" = "#E69F00",
-  "Explicit True"       = "#1B7837",
-  "Explicit Deceptive"  = "#8B0000"
-)
-
-parameter_labels <- c(
-  mu_alpha  = "alpha",
-  mu_beta   = "beta",
-  mu_lambda = "lambda",
-  mu_delta  = "delta",
-  mu_eta    = "eta",
-  mu_alpha0 = "alpha[0]",
-  mu_beta0  = "beta[0]",
-  mu_rho    = "rho",
-  Delta     = "Delta"
-)
-
-plot_theme <- theme_bw(base_size = 13) +
-  theme(
-    panel.grid.minor = element_blank(),
-    strip.text = element_text(size = 13, face = "bold"),
-    legend.position = "bottom",
-    legend.title = element_blank(),
-    plot.title = element_text(face = "bold")
-  )
-
-save_plot <- function(p, filename, width = 12, height = 8) {
-  print(p)
-  
-  for (extension in c("png", "pdf")) {
-    ggsave(
-      file.path(figure_dir, paste0(filename, ".", extension)),
-      plot = p,
-      width = width,
-      height = height,
-      dpi = 300
-    )
-  }
-}
-
-# ============================================================
-# 2. LOAD GROUP-LEVEL POSTERIOR DRAWS
-# ============================================================
-
-available <- file.exists(file.path(fits_dir, fit_files))
-
-if (any(!available)) {
-  warning(
-    "Skipping missing files:\n",
-    paste(fit_files[!available], collapse = "\n")
-  )
-}
-
-fit_files <- fit_files[available]
-
-if (!length(fit_files)) {
-  stop("No fit files found. Check fits_dir and fit_files.")
-}
-
-draws <- imap_dfr(fit_files, function(filename, group_name) {
-  
-  e <- new.env()
-  load(file.path(fits_dir, filename), envir = e)
-  
-  if (!exists("fit", envir = e, inherits = FALSE)) {
-    stop("No object named 'fit' in: ", filename)
-  }
-  
-  # Use the transformed values saved by the supplied Stan model.
-  # No filename-based parameter guessing or raw transformations.
-  d <- e$fit$draws(
-    variables = names(parameter_labels),
-    format = "draws_df"
-  ) %>%
-    as_tibble() %>%
-    select(all_of(names(parameter_labels)))
-  
-  if (any(!is.finite(as.matrix(d)))) {
-    stop("Non-finite parameter draws in: ", filename)
-  }
-  
-  d %>%
-    mutate(
-      group = group_name,
-      draw_id = row_number()
-    )
-}) %>%
-  mutate(group = factor(group, levels = names(fit_files)))
-
-draws_long <- draws %>%
-  pivot_longer(
-    all_of(names(parameter_labels)),
-    names_to = "parameter",
-    values_to = "value"
-  ) %>%
-  # rho does not enter the likelihood for no-instruction groups.
-  filter(
-    !(parameter == "mu_rho" &
-        group %in% c("Implicit Unaware", "Implicit Aware")),
-    parameter != "Delta" | group == "Explicit Undirected"
-  ) %>%
-  mutate(
-    parameter = factor(
-      parameter,
-      levels = names(parameter_labels)
-    )
-  )
-
-parameter_labeller <- as_labeller(
-  parameter_labels,
-  default = label_parsed
-)
-
-# ============================================================
-# 3. PARAMETER POSTERIOR DISTRIBUTIONS
-# ============================================================
-
-p_parameters <- ggplot(
-  draws_long,
-  aes(x = value, fill = group, colour = group)
-) +
-  geom_histogram(
-    aes(y = after_stat(density)),
-    bins = 45,
-    position = "identity",
-    alpha = 0.30,
-    linewidth = 0.2
-  ) +
-  facet_wrap(
-    ~ parameter,
-    scales = "free",
-    ncol = 3,
-    labeller = parameter_labeller
-  ) +
-  scale_fill_manual(values = group_cols) +
-  scale_colour_manual(values = group_cols) +
-  labs(
-    title = "Group-level parameter posteriors",
-    x = "Parameter value",
-    y = "Density"
-  ) +
-  plot_theme
-
-save_plot(p_parameters, "parameter_posteriors", 12, 10)
-
-# ============================================================
-# 4. POSTERIOR BOX PLOTS
-# ============================================================
-
-# These boxes describe posterior draws, NOT participant variation.
-# Boxes = median and interquartile range.
-# Whiskers use the usual 1.5 × IQR rule, not a 95% interval.
-
-p_boxes <- ggplot(
-  draws_long,
-  aes(x = group, y = value, fill = group)
-) +
-  geom_boxplot(
-    width = 0.65,
-    outlier.shape = NA,
-    linewidth = 0.4
-  ) +
-  facet_wrap(
-    ~ parameter,
-    scales = "free",
-    ncol = 3,
-    labeller = parameter_labeller
-  ) +
-  scale_fill_manual(values = group_cols) +
-  scale_x_discrete(labels = function(x) stringr::str_wrap(x, 12)) +
-  labs(
-    title = "Group-level posterior box plots",
-    x = NULL,
-    y = "Posterior value"
-  ) +
-  plot_theme +
-  theme(
-    legend.position = "none",
-    axis.text.x = element_text(size = 8)
-  )
-
-save_plot(p_boxes, "parameter_boxplots", 12, 10)
-
-# ============================================================
-# 5. DISTORTION CURVES
-# ============================================================
-
-# Transform each paired posterior draw, then summarise.
-# Avoid exactly 0 and 1 because their logits are infinite.
-
-make_curve <- function(alpha_name, beta_name, x_values) {
-  
-  map_dfr(levels(draws$group), function(g) {
-    
-    d <- filter(draws, group == g)
-    
-    map_dfr(x_values, function(x) {
-      
-      y <- 100 * plogis(
-        d[[alpha_name]] * qlogis(x / 100) +
-          d[[beta_name]]
-      )
-      
-      tibble(
-        group = g,
-        x = x,
-        mean = mean(y),
-        lower = unname(quantile(y, 0.025)),
-        upper = unname(quantile(y, 0.975))
-      )
-    })
-  }) %>%
-    mutate(group = factor(group, levels = levels(draws$group)))
-}
-
-x_grid <- sort(unique(c(
-  seq(0.1, 99.9, length.out = 301),
-  50, 55, 65
-)))
-
-evidence_curve <- make_curve("mu_alpha", "mu_beta", x_grid)
-prior_curve <- make_curve("mu_alpha0", "mu_beta0", x_grid)
-
-plot_curve <- function(d, title, x_label, y_label) {
-  
-  ggplot(d, aes(x = x, y = mean, colour = group, fill = group)) +
-    geom_abline(
-      slope = 1,
-      intercept = 0,
-      linetype = "dashed",
-      colour = "black"
-    ) +
-    geom_ribbon(
-      aes(ymin = lower, ymax = upper),
-      alpha = 0.12,
-      colour = NA
-    ) +
-    geom_line(linewidth = 1) +
-    scale_colour_manual(values = group_cols) +
-    scale_fill_manual(values = group_cols) +
-    scale_x_continuous(breaks = seq(0, 100, 25)) +
-    scale_y_continuous(breaks = seq(0, 100, 25)) +
-    coord_fixed(xlim = c(0, 100), ylim = c(0, 100)) +
-    labs(
-      title = title,
-      subtitle = "Posterior mean and pointwise 95% credible interval",
-      x = x_label,
-      y = y_label
-    ) +
-    plot_theme +
-    guides(
-      colour = guide_legend(ncol = 2),
-      fill = guide_legend(ncol = 2)
-    )
-}
-
-p_evidence <- plot_curve(
-  evidence_curve,
-  "Evidence reliability distortion",
-  "Presented reliability (%)",
-  "Transformed reliability (%)"
-) +
-  geom_point(
-    data = filter(evidence_curve, x %in% c(50, 55, 65)),
-    size = 2
-  )
-
-p_prior <- plot_curve(
-  prior_curve,
-  "Prior belief distortion",
-  expression("Belief before transformation: " * V[B] * " (%)"),
-  "Transformed prior (%)"
-)
-
-save_plot(p_evidence, "evidence_distortion", 8, 8)
-save_plot(p_prior, "prior_distortion", 8, 8)
-
-cat("\nFigures saved to:\n", figure_dir, "\n")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -3363,1571 +2252,3580 @@ cat("\nFigures saved to:\n", figure_dir, "\n")
 
 
 # ==============================================================================
-# ELPD-LOO: SEVEN DISTINCT MODEL ENTRIES, ONE GRAPH PER GROUP
+# 1. CONFIGURATION
 # ==============================================================================
-# IMPORTANT: These are SEPARATE entries, NEVER aliases of one another:
-#   (6) learning_leta_2channel_instr
-#   (7) learning_2channel_instr
-#
-# Exp12 must have all seven loaded and comparable. Otherwise stop with an
-# explicit diagnostic, rather than quietly plotting six bars.
-# The unsuffixed learning_2channel_instr.rdata is an Exp12 fit ONLY.
-# Never reuse that file for the other groups.
-#
-# Requires: install.packages(c("tidyverse", "loo"))
-# ============================================================================
 
-rm(list = ls(all.names = TRUE))
-suppressPackageStartupMessages({
-  library(tidyverse)
-  library(loo)
-})
-
-# 1. PATHS --------------------------------------------------------------------
-project_dir <- "/Users/bty615/Documents/GitHub/reliable_info_bias"
-stan_dir <- file.path(project_dir, "stan")
-loo_dir <- file.path(stan_dir, "results", "loo", "exp11_unaware")
-output_dir <- file.path(stan_dir, "results", "loo_comparison_SEVEN_models")
-plot_dir <- file.path(output_dir, "figures")
-table_dir <- file.path(output_dir, "tables")
-
-STOP_IF_EXP12_NOT_SEVEN <- TRUE
-
-if (!dir.exists(loo_dir)) stop("LOO folder does not exist: ", loo_dir)
-dir.create(plot_dir, recursive = TRUE, showWarnings = FALSE)
-dir.create(table_dir, recursive = TRUE, showWarnings = FALSE)
-
-# 2. GROUPS AND ALL SEVEN MODEL NAMES -----------------------------------------
-suffixes <- c(
-  "Implicit Unaware" = "unaware_exp11",
-  "Implicit Aware" = "aware_exp11",
-  "Explicit Undirected" = "aware_exp12",
-  "Explicit Truthful" = "truthful_exp13",
-  "Explicit Deceptive" = "deceptive_exp13"
-)
-
-models <- c(
-  "learning",
-  "localeta",
-  "learning_localeta",
-  "2channels",
-  "leta_2channels",
-  "learning_leta_2channel_instr",   # MODEL SIX -- retain separately
-  "learning_2channel_instr"         # MODEL SEVEN -- NEW, separate fit
-)
-stopifnot(length(models) == 7L, !anyDuplicated(models))
-
-axis_labels <- c(
-  "learning" = "Learning",
-  "localeta" = "Local\neta",
-  "learning_localeta" = "Learning +\nlocal eta",
-  "2channels" = "2\nchannels",
-  "leta_2channels" = "Local eta +\n2 channels",
-  "learning_leta_2channel_instr" = "Learning + local eta\n2 channels + instr",
-  "learning_2channel_instr" = "Learning + 2 channels\n+ instr (new)"
-)
-
-group_colors <- c(
-  "Implicit Unaware" = "#F4A3A3",
-  "Implicit Aware" = "#8FD694",
-  "Explicit Undirected" = "#E69F00",
-  "Explicit Truthful" = "#1B7837",
-  "Explicit Deceptive" = "#8B0000"
-)
-
-# 3. EXACT FILE MATCHING ------------------------------------------------------
-# Candidates in priority order. A leading "loo_" is also tried.
-# The Exp12 model 7 uses the exact new name learning_2channel_instr.rdata.
-file_candidates <- function(group, model) {
-  suffix <- suffixes[[group]]
-  if (model == "learning_localeta") {
-    return(c(paste0("loo_learning_localeta_", suffix, ".rdata"),
-             paste0("learning_localeta_", suffix, ".rdata")))
-  }
-  if (model == "learning_leta_2channel_instr") {
-    if (group == "Explicit Undirected") {
-      return(c(
-        paste0(model, "_", suffix, "_fixedDelta.rdata"),
-        paste0(model, "_", suffix, ".rdata"),
-        paste0(model, ".rdata")
-      ))
-    }
-    return(paste0(model, "_", suffix, ".rdata"))
-  }
-  if (model == "learning_2channel_instr") {
-    if (group == "Explicit Undirected") {
-      return(c("learning_2channel_instr.rdata",
-               paste0(model, "_", suffix, ".rdata"),
-               "learning_2channel_instr_exp12_undirected.rdata"))
-    }
-    # Only group-specific copies for other groups: never reuse the Exp12 fit.
-    return(paste0(model, "_", suffix, ".rdata"))
-  }
-  paste0(model, "_", suffix, ".rdata")
-}
-
-# Case-insensitive file matching handles .RData / .rdata on macOS.
-files_in_folder <- list.files(loo_dir, full.names = FALSE)
-find_file <- function(candidates) {
-  more <- paste0("loo_", candidates)
-  for (wanted in unique(c(candidates, more))) {
-    hits <- files_in_folder[tolower(files_in_folder) == tolower(wanted)]
-    if (length(hits) == 1L) return(hits)
-    if (length(hits) > 1L) stop("Ambiguous filename: ", wanted)
-  }
-  NA_character_
-}
-
-inventory <- purrr::map_dfr(names(suffixes), function(g) {
-  purrr::map_dfr(models, function(m) {
-    wanted <- file_candidates(g, m)
-    actual <- find_file(wanted)
-    tibble(group = g, model = m,
-           filename = actual,
-           found = !is.na(actual),
-           expected_first = wanted[[1]])
-  })
-})
-write_csv(inventory, file.path(table_dir, "01_file_inventory.csv"))
-cat("\nSEVEN MODEL SLOTS PER GROUP:\n")
-print(inventory, n = Inf, width = Inf)
-
-# 4. LOAD SAVED LOO OBJECTS ---------------------------------------------------
-read_loo <- function(path) {
-  e <- new.env(parent = globalenv())
-  names_loaded <- load(path, envir = e)
-  loo_names <- names_loaded[vapply(names_loaded, function(nm) {
-    inherits(e[[nm]], "loo")
-  }, logical(1))]
-  
-  if ("loo_result" %in% loo_names) return(e[["loo_result"]])
-  if (length(loo_names) == 1L) return(e[[loo_names]])
-  stop("Expected one saved 'loo' object in ", basename(path),
-       "; found: ", paste(loo_names, collapse = ", "),
-       ". Saved objects: ", paste(names_loaded, collapse = ", "))
-}
-
-estimate <- function(obj, row, col = "Estimate") {
-  if (row %in% rownames(obj$estimates) &&
-      col %in% colnames(obj$estimates)) {
-    return(unname(obj$estimates[row, col]))
-  }
-  NA_real_
-}
-
-loos <- list()
-loaded <- list()
-statuses <- list()
-for (i in seq_len(nrow(inventory))) {
-  r <- inventory[i, ]
-  id <- paste(r$group, r$model, sep = "::")
-  if (!r$found) {
-    statuses[[length(statuses) + 1L]] <- tibble(
-      group = r$group, model = r$model, status = "MISSING",
-      detail = paste0("Expected ", r$expected_first))
-    next
-  }
-  x <- tryCatch(read_loo(file.path(loo_dir, r$filename)), error = identity)
-  if (inherits(x, "error")) {
-    statuses[[length(statuses) + 1L]] <- tibble(
-      group = r$group, model = r$model, status = "UNREADABLE",
-      detail = conditionMessage(x))
-    next
-  }
-  if (is.null(x$pointwise) ||
-      !"elpd_loo" %in% colnames(x$pointwise) ||
-      any(!is.finite(x$pointwise[, "elpd_loo"]))) {
-    statuses[[length(statuses) + 1L]] <- tibble(
-      group = r$group, model = r$model, status = "INVALID",
-      detail = "Missing/non-finite pointwise elpd_loo")
-    next
-  }
-  loos[[id]] <- x
-  k <- tryCatch(loo::pareto_k_values(x), error = function(e) numeric())
-  loaded[[length(loaded) + 1L]] <- tibble(
-    group = r$group, model = r$model, filename = r$filename,
-    N = nrow(x$pointwise),
-    elpd_loo = estimate(x, "elpd_loo"),
-    elpd_se = estimate(x, "elpd_loo", "SE"),
-    p_loo = estimate(x, "p_loo"),
-    looic = estimate(x, "looic"),
-    pareto_k_over_07 = if (length(k)) sum(k > 0.7) else NA_integer_,
-    pareto_k_over_1 = if (length(k)) sum(k > 1) else NA_integer_
-  )
-  statuses[[length(statuses) + 1L]] <- tibble(
-    group = r$group, model = r$model, status = "LOADED", detail = r$filename)
-}
-
-status <- bind_rows(statuses)
-write_csv(status, file.path(table_dir, "02_loading_status.csv"))
-cat("\nLOADING STATUS:\n")
-print(status, n = Inf, width = Inf)
-
-if (!length(loaded)) stop("No saved LOO objects could be loaded.")
-metrics <- bind_rows(loaded)
-write_csv(metrics, file.path(table_dir, "03_loo_metrics.csv"))
-
-# Explicitly require SEVEN for the Explicit Undirected Exp12 plot.
-exp12 <- metrics |> filter(group == "Explicit Undirected")
-missing_exp12 <- setdiff(models, exp12$model)
-if (STOP_IF_EXP12_NOT_SEVEN && length(missing_exp12)) {
-  stop("\nExp12 has ", nrow(exp12), " of 7 usable LOO objects. Missing/unusable: ",
-       paste(missing_exp12, collapse = ", "),
-       "\nSee 02_loading_status.csv for exact filenames/errors.",
-       "\nScript will not quietly present this as a six-model comparison.")
-}
-
-# Prevent the same file being assigned to TWO purportedly distinct models.
-for (g in unique(metrics$group)) {
-  mg <- filter(metrics, group == g)
-  if (anyDuplicated(tolower(mg$filename))) {
-    stop("Same file assigned to multiple models in ", g, ". Check mapping.")
-  }
-  if (length(unique(mg$N)) != 1L) {
-    stop("Cannot compare ", g, ": model files have different observation counts: ",
-         paste(paste(mg$model, mg$N, sep = "="), collapse = ", "))
-  }
-}
-
-# IMPORTANT: matching counts alone do not guarantee observation identity/order.
-
-# 5. PAIRED ELPD COMPARISONS --------------------------------------------------
-comparisons <- list()
-pairwise <- list()
-for (g in names(suffixes)) {
-  mg <- filter(metrics, group == g)
-  if (!nrow(mg)) next
-  obs <- setNames(lapply(mg$model, function(m) {
-    loos[[paste(g, m, sep = "::")]]
-  }), mg$model)
-  
-  if (length(obs) > 1L) {
-    cmp <- as.data.frame(loo::loo_compare(x = obs))
-    cmp$model <- rownames(cmp)
-    cmp <- as_tibble(cmp) |> select(model, elpd_diff, se_diff)
-  } else {
-    cmp <- tibble(model = names(obs), elpd_diff = 0, se_diff = 0)
-  }
-  comparisons[[g]] <- cmp |>
-    left_join(mg, by = "model") |>
-    mutate(rank = row_number(), .before = 1)
-  
-  if (length(obs) > 1L) {
-    pairwise[[g]] <- purrr::map_dfr(combn(names(obs), 2, simplify = FALSE),
-                                    function(p) {
-                                      diff <- obs[[p[1]]]$pointwise[, "elpd_loo"] -
-                                        obs[[p[2]]]$pointwise[, "elpd_loo"]
-                                      tibble(group = g, model_A = p[1], model_B = p[2],
-                                             elpd_A_minus_B = sum(diff),
-                                             paired_se = sqrt(length(diff) * stats::var(diff)))
-                                    })
-  }
-}
-results <- bind_rows(comparisons)
-write_csv(results, file.path(table_dir, "04_ELPD_rankings_and_SE.csv"))
-if (length(pairwise)) {
-  pairs <- bind_rows(pairwise)
-  write_csv(pairs, file.path(table_dir, "05_all_pairwise_comparisons.csv"))
-  instr_pair <- pairs |>
-    filter((model_A == "learning_leta_2channel_instr" &
-              model_B == "learning_2channel_instr") |
-             (model_B == "learning_leta_2channel_instr" &
-                model_A == "learning_2channel_instr")) |>
-    mutate(new_minus_existing = if_else(
-      model_A == "learning_2channel_instr",
-      elpd_A_minus_B, -elpd_A_minus_B))
-  write_csv(instr_pair, file.path(table_dir, "06_both_instruction_models.csv"))
-}
-
-cat("\nELPD RESULTS (seven distinct models where available):\n")
-print(results |> select(group, rank, model, elpd_loo, elpd_diff,
-                        se_diff, p_loo, looic), n = Inf, width = Inf)
-
-# 6. ONE GRAPH FOR EACH GROUP -------------------------------------------------
-# Each group gets its own y-axis, so a poor-fitting model in another group
-# cannot flatten this group's ELPD differences.
-make_plot <- function(group, zoom = FALSE, floor = -60) {
-  d <- filter(results, .data$group == .env$group) |>
-    mutate(model = factor(model, levels = models))
-  if (!nrow(d)) return(NULL)
-  
-  scale_span <- max(10, max(abs(d$elpd_diff - d$se_diff)))
-  lower <- min(d$elpd_diff - d$se_diff) - 0.13 * scale_span
-  upper <- 0.12 * scale_span
-  
-  if (zoom) {
-    lower <- floor - 7
-    upper <- 8
-  }
-  d <- d |>
-    mutate(y_draw = if (zoom) pmax(elpd_diff, floor + 1) else elpd_diff,
-           truncated = zoom & elpd_diff < floor,
-           value_label = if_else(truncated,
-                                 paste0(sprintf("%.1f", elpd_diff), "*"),
-                                 sprintf("%.1f", elpd_diff)),
-           label_y = if_else(truncated,
-                             floor + 8,
-                             if_else(elpd_diff == 0,
-                                     upper * 0.38,
-                                     y_draw - if (zoom) 2.1 else 0.035 * scale_span)))
-  
-  p <- ggplot(d, aes(model, y_draw)) +
-    geom_hline(yintercept = 0, linetype = "dashed", colour = "grey40") +
-    geom_col(aes(fill = group), width = 0.72, colour = "grey30") +
-    geom_errorbar(data = filter(d, !truncated),
-                  aes(ymin = elpd_diff - se_diff, ymax = elpd_diff + se_diff),
-                  width = 0.15, linewidth = 0.65) +
-    geom_text(aes(y = label_y, label = value_label), size = 3.5,
-              fontface = "bold", colour = "grey20") +
-    scale_fill_manual(values = group_colors, guide = "none") +
-    scale_x_discrete(labels = axis_labels, drop = TRUE) +
-    coord_cartesian(ylim = c(lower, upper)) +
-    labs(title = paste0(group, " (", nrow(d), " models)"),
-         subtitle = if (zoom)
-           "Zoomed ELPD. * = truncated bar; label is actual value. Error bars = +/- 1 paired SE"
-         else "Best model at zero; lower ELPD is worse. Error bars = +/- 1 paired SE",
-         x = NULL, y = "Delta ELPD-LOO relative to best model") +
-    theme_classic(base_size = 13) +
-    theme(plot.title = element_text(face = "bold", size = 17),
-          axis.text.x = element_text(size = 9, lineheight = 0.9,
-                                     hjust = 0.5, margin = margin(t = 7)),
-          axis.ticks.x = element_blank(),
-          panel.grid.major.y = element_line(colour = "grey92", linewidth = .3),
-          plot.margin = margin(12, 15, 12, 12))
-  p
-}
-
-slugs <- c(
-  "Implicit Unaware" = "implicit_unaware",
-  "Implicit Aware" = "implicit_aware",
-  "Explicit Undirected" = "explicit_undirected",
-  "Explicit Truthful" = "explicit_truthful",
-  "Explicit Deceptive" = "explicit_deceptive"
-)
-
-for (g in names(suffixes)) {
-  d <- filter(results, group == g)
-  if (!nrow(d)) next
-  
-  p <- make_plot(g)
-  print(p)   # shows ONE group at a time in the RStudio Plots pane
-  ggsave(file.path(plot_dir, paste0("ELPD_", slugs[[g]], ".png")),
-         p, width = 13.5, height = 7.2, dpi = 300, bg = "white")
-  ggsave(file.path(plot_dir, paste0("ELPD_", slugs[[g]], ".pdf")),
-         p, width = 13.5, height = 7.2, bg = "white")
-  
-  # If there is an extreme outlier, additionally save a legible zoomed version.
-  if (any(d$elpd_diff < -60) && any(d$elpd_diff > -60 & d$elpd_diff < 0)) {
-    p_zoom <- make_plot(g, zoom = TRUE)
-    print(p_zoom)
-    ggsave(file.path(plot_dir, paste0("ELPD_", slugs[[g]], "_zoom.png")),
-           p_zoom, width = 13.5, height = 7.2, dpi = 300, bg = "white")
-    ggsave(file.path(plot_dir, paste0("ELPD_", slugs[[g]], "_zoom.pdf")),
-           p_zoom, width = 13.5, height = 7.2, bg = "white")
-  }
-}
-
-cat("\nSaved figures: ", plot_dir, "\nSaved statistics: ", table_dir, "\n", sep = "")
-cat("Note: identical observation counts do not prove identical observation order.\n")
-cat("Check R-hat/ESS separately; good Pareto-k does not establish MCMC convergence.\n")
-
-
-
-
-
-
-
-# =============================================================================
-# R-HAT / ESS ACROSS SIX MODELS AND FIVE BASE-RATE GROUPS
-# =============================================================================
-# Reads SAVED FIT .rdata files (NOT LOO .rdata files).
-# Does not rerun Stan or modify the fitted models.
-# For a fast first pass, analyses group-level parameters and hyperparameters.
-# Set INCLUDE_PARTICIPANT_PARAMETERS <- TRUE for an extended convergence audit.
-# =============================================================================
-
-rm(list = ls(all.names = TRUE))
-
-suppressPackageStartupMessages({
-  library(dplyr)
-  library(tidyr)
-  library(purrr)
-  library(readr)
-  library(ggplot2)
-  library(tibble)
-  library(stringr)
-  library(cmdstanr)
-})
-
-# 1. PATHS / OPTIONS ---------------------------------------------------------
-project_dir <- "/Users/bty615/Documents/GitHub/reliable_info_bias"
-fits_dir <- file.path(project_dir, "stan", "results", "fits", "exp11_unaware")
-output_dir <- file.path(project_dir, "stan", "results", "rhat_all_models_5groups")
-dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
-
-# FALSE = group-level parameters + hierarchical standard deviations.
-# TRUE  = also audit the participant-level latent and transformed parameters.
-INCLUDE_PARTICIPANT_PARAMETERS <- FALSE
-INCLUDE_HMC_DIAGNOSTICS <- TRUE
-
-# Conservative screening rules for FOUR CHAINS.
-RHAT_LIMIT <- 1.01
-ESS_LIMIT <- 400
-
-# 2. CATALOGUE ---------------------------------------------------------------
-groups <- c(
-  "Implicit Unaware"    = "unaware_exp11",
-  "Implicit Aware"      = "aware_exp11",
-  "Explicit Undirected" = "aware_exp12",
-  "Explicit True"       = "truthful_exp13",
-  "Explicit Deceptive"  = "deceptive_exp13"
-)
-
-models <- c(
-  "Learning"                 = "learning",
-  "Local eta"                = "localeta",
-  "Learning + Local eta"     = "learning_localeta",
-  "2 channels"               = "2channels",
-  "Local eta + 2 channels"   = "leta_2channels",
-  "Instruction + 2 channels" = "learning_leta_2channel_instr"
-)
-
-if (!dir.exists(fits_dir)) stop("Fits directory not found: ", fits_dir)
-all_files <- list.files(fits_dir, pattern = "\\.rdata$", full.names = TRUE,
-                        ignore.case = TRUE)
-if (length(all_files) == 0L) stop("No .rdata files in ", fits_dir,
-                                  ". Check that you are using RESULTS/FITS, not RESULTS/LOO.")
-
-catalogue <- expand_grid(group = names(groups), model = names(models)) |>
-  mutate(group = factor(group, levels = names(groups)),
-         model = factor(model, levels = names(models))) |>
-  arrange(group, model)
-
-# Match exact model prefix and experimental-group suffix.
-# The learning + local eta model can have either historical filename prefix.
-match_fit <- function(group, model) {
-  pref <- unname(models[[as.character(model)]])
-  suffix <- unname(groups[[as.character(group)]])
-  prefixes <- if (identical(pref, "learning_localeta")) {
-    c("learning_localeta", "loo_learning_localeta")
-  } else pref
-  target <- paste0(prefixes, "_", suffix, ".rdata")
-  matches <- all_files[tolower(basename(all_files)) %in% tolower(target)]
-  if (length(matches) == 0L) return(NA_character_)
-  if (length(matches) > 1L) {
-    warning("Multiple candidate fit files for ", group, " / ", model,
-            ": ", paste(basename(matches), collapse = ", "),
-            ". Choosing the first; verify it is correct.")
-  }
-  matches[1]
-}
-
-catalogue$filepath <- map2_chr(catalogue$group, catalogue$model, match_fit)
-catalogue$filename <- basename(catalogue$filepath)
-catalogue$filename[is.na(catalogue$filepath)] <- NA_character_
-catalogue$load_status <- if_else(is.na(catalogue$filepath), "MISSING FIT FILE", "PENDING")
-
-# 3. HELPERS -----------------------------------------------------------------
-get_saved_fit <- function(file) {
-  env <- new.env(parent = globalenv())
-  object_names <- suppressWarnings(load(file, envir = env))
-  if ("fit" %in% object_names && inherits(env$fit, "CmdStanMCMC")) {
-    return(env$fit)
-  }
-  candidates <- Filter(function(x) inherits(x, "CmdStanMCMC"),
-                       mget(object_names, envir = env, inherits = FALSE))
-  if (length(candidates) != 1L) {
-    stop("Expected one CmdStanMCMC fit object in ", basename(file),
-         "; found ", length(candidates), ".")
-  }
-  candidates[[1]]
-}
-
-# Rho does not enter the likelihood for the two uninstructed groups (instr = 4).
-# A good R-hat for rho in those groups does NOT imply empirical identification.
-not_identified_rho <- function(v, group_name) {
-  if (!group_name %in% c("Implicit Unaware", "Implicit Aware"))
-    return(rep(FALSE, length(v)))
-  grepl("^(mu_rho|rho|mu_pr\\[8\\]|sigma_pr\\[8\\]|param_raw\\[[0-9]+,8\\]|params\\[[0-9]+,8\\])$", v)
-}
-
-status_of_parameter <- function(rhat, bulk, tail, constant, not_identified) {
-  dplyr::case_when(
-    not_identified ~ "NOT IDENTIFIED",
-    constant ~ "FIXED / CONSTANT",
-    !is.finite(rhat) | !is.finite(bulk) | !is.finite(tail) ~ "MISSING DIAGNOSTIC",
-    rhat >= 1.05 | bulk < 100 | tail < 100 ~ "SERIOUS",
-    rhat >= RHAT_LIMIT | bulk < ESS_LIMIT | tail < ESS_LIMIT ~ "CHECK",
-    TRUE ~ "OK"
-  )
-}
-
-safe_max <- function(x) if (any(is.finite(x))) max(x[is.finite(x)]) else NA_real_
-safe_min <- function(x) if (any(is.finite(x))) min(x[is.finite(x)]) else NA_real_
-which_max <- function(x, variable) {
-  idx <- which(is.finite(x))
-  if (!length(idx)) return(NA_character_)
-  variable[idx[which.max(x[idx])]]
-}
-which_min <- function(x, variable) {
-  idx <- which(is.finite(x))
-  if (!length(idx)) return(NA_character_)
-  variable[idx[which.min(x[idx])]]
-}
-
-# 4. EXTRACT DIAGNOSTICS ONE FIT AT A TIME -----------------------------------
-all_diagnostics <- list()
-all_hmc <- list()
-
-for (i in seq_len(nrow(catalogue))) {
-  group_name <- as.character(catalogue$group[i])
-  model_name <- as.character(catalogue$model[i])
-  file <- catalogue$filepath[i]
-  
-  if (is.na(file)) {
-    message("MISSING: ", group_name, " / ", model_name)
-    next
-  }
-  
-  message("Reading: ", group_name, " / ", model_name, " / ", basename(file))
-  
-  result <- tryCatch({
-    fit <- get_saved_fit(file)
-    available <- fit$metadata()$model_params
-    
-    # Group-level transformed parameters, group hyperparameters and raw means.
-    # Avoid 6240 * 4000 log_lik draws and other huge generated quantities.
-    selected <- available[grepl("^mu_", available) |
-                            grepl("^sigma_", available) |
-                            available %in% c("mu_pr", "sigma_pr", "Delta", "Delta_raw")]
-    
-    if (INCLUDE_PARTICIPANT_PARAMETERS) {
-      selected <- unique(c(selected,
-                           intersect(available, c("param_raw", "params"))))
-    }
-    
-    if (!length(selected)) stop("No group parameters found in CmdStan metadata.")
-    s <- as_tibble(fit$summary(variables = selected))
-    required <- c("variable", "rhat", "ess_bulk", "ess_tail")
-    if (!all(required %in% names(s))) {
-      stop("Fit summary lacks: ", paste(setdiff(required, names(s)), collapse = ", "))
-    }
-    
-    # Fixed Delta = .10 is not a sampled parameter and should not count as an error.
-    is_constant <- if ("sd" %in% names(s)) {
-      is.finite(s$sd) & s$sd < 1e-10
-    } else rep(FALSE, nrow(s))
-    is_prior_rho <- not_identified_rho(s$variable, group_name)
-    
-    s <- s |>
-      mutate(group = group_name, model = model_name,
-             fixed_or_constant = is_constant,
-             not_identified = is_prior_rho,
-             status = status_of_parameter(rhat, ess_bulk, ess_tail,
-                                          fixed_or_constant, not_identified),
-             .before = 1)
-    
-    hmc <- tibble(group = group_name, model = model_name,
-                  n_divergent = NA_integer_, n_max_treedepth = NA_integer_,
-                  min_ebfmi = NA_real_)
-    if (INCLUDE_HMC_DIAGNOSTICS) {
-      d <- tryCatch(fit$diagnostic_summary(), error = function(e) NULL)
-      if (!is.null(d)) {
-        hmc$n_divergent <- if (!is.null(d$num_divergent))
-          as.integer(sum(d$num_divergent, na.rm = TRUE)) else NA_integer_
-        hmc$n_max_treedepth <- if (!is.null(d$num_max_treedepth))
-          as.integer(sum(d$num_max_treedepth, na.rm = TRUE)) else NA_integer_
-        hmc$min_ebfmi <- if (!is.null(d$ebfmi)) safe_min(d$ebfmi) else NA_real_
-      }
-    }
-    
-    list(s = s, hmc = hmc)
-  }, error = function(e) {
-    warning("FAILED: ", group_name, " / ", model_name, ": ", conditionMessage(e))
-    structure(list(message = conditionMessage(e)), class = "fit_read_error")
-  })
-  
-  if (inherits(result, "fit_read_error")) {
-    catalogue$load_status[i] <- paste0("ERROR: ", result$message)
-  } else {
-    all_diagnostics[[length(all_diagnostics) + 1L]] <- result$s
-    all_hmc[[length(all_hmc) + 1L]] <- result$hmc
-    catalogue$load_status[i] <- "LOADED"
-  }
-  rm(result)
-  gc(verbose = FALSE)
-}
-
-write_csv(catalogue |> mutate(group = as.character(group), model = as.character(model)),
-          file.path(output_dir, "01_fit_inventory.csv"))
-
-if (!length(all_diagnostics)) {
-  stop("No fits could be analysed. Inspect 01_fit_inventory.csv and fits_dir.")
-}
-
-all_diag <- bind_rows(all_diagnostics)
-all_hmc <- bind_rows(all_hmc)
-write_csv(all_diag, file.path(output_dir, "03_all_parameter_diagnostics.csv"))
-write_csv(all_hmc, file.path(output_dir, "05_hmc_sampler_diagnostics.csv"))
-write_csv(all_diag |> filter(status %in% c("CHECK", "SERIOUS", "MISSING DIAGNOSTIC")),
-          file.path(output_dir, "04_parameters_needing_attention.csv"))
-
-# 5. MODEL-BY-GROUP OVERVIEW -------------------------------------------------
-model_summary <- all_diag |>
-  group_by(group, model) |>
-  group_modify(function(d, key) {
-    valid <- d |> filter(!status %in% c("NOT IDENTIFIED", "FIXED / CONSTANT"))
-    tibble(
-      n_parameters_checked = nrow(valid),
-      n_problem_parameters = sum(valid$status != "OK"),
-      n_serious_parameters = sum(valid$status == "SERIOUS"),
-      max_rhat = safe_max(valid$rhat),
-      worst_rhat_parameter = which_max(valid$rhat, valid$variable),
-      min_bulk_ess = safe_min(valid$ess_bulk),
-      worst_bulk_ess_parameter = which_min(valid$ess_bulk, valid$variable),
-      min_tail_ess = safe_min(valid$ess_tail),
-      worst_tail_ess_parameter = which_min(valid$ess_tail, valid$variable)
-    )
-  }) |>
-  ungroup() |>
-  left_join(all_hmc, by = c("group", "model")) |>
-  mutate(
-    convergence_screen = case_when(
-      n_parameters_checked == 0 ~ "NO PARAMETERS",
-      n_serious_parameters > 0 ~ "SERIOUS",
-      n_problem_parameters > 0 ~ "CHECK",
-      TRUE ~ "MEETS GROUP-LEVEL CRITERIA"
-    ),
-    group = factor(group, levels = names(groups)),
-    model = factor(model, levels = names(models))
-  ) |>
-  arrange(group, model)
-
-write_csv(model_summary, file.path(output_dir, "02_model_group_convergence_summary.csv"))
-
-cat("\n================ ALL MODEL × GROUP CONVERGENCE CHECKS ================\n")
-print(model_summary |>
-        select(group, model, n_parameters_checked, n_problem_parameters,
-               max_rhat, min_bulk_ess, min_tail_ess, n_divergent,
-               convergence_screen), n = Inf, width = Inf)
-
-cat("\n================ WORST RHAT PARAMETERS ==============================\n")
-print(model_summary |>
-        select(group, model, worst_rhat_parameter, max_rhat,
-               worst_bulk_ess_parameter, min_bulk_ess), n = Inf, width = Inf)
-
-# 6. 5 × 6 HEATMAP -----------------------------------------------------------
-heat <- catalogue |>
-  select(group, model, load_status) |>
-  left_join(model_summary |> select(group, model, max_rhat, n_problem_parameters),
-            by = c("group", "model")) |>
-  mutate(label = if_else(is.na(max_rhat), "Missing",
-                         sprintf("%.2f\n(%d flagged)", max_rhat,
-                                 coalesce(n_problem_parameters, 0L))),
-         group = factor(group, levels = rev(names(groups))),
-         model = factor(model, levels = names(models)))
-
-p_heat <- ggplot(heat, aes(model, group, fill = max_rhat)) +
-  geom_tile(colour = "white", linewidth = 1.3) +
-  geom_text(aes(label = label), size = 3.1, lineheight = 1.15) +
-  scale_fill_gradientn(
-    colours = c("#84c2a2", "#f3d177", "#d97b68"),
-    values = scales::rescale(c(1, 1.05, 1.20)),
-    limits = c(1, 1.5), oob = scales::squish,
-    na.value = "grey92", name = "Max R-hat"
-  ) +
-  scale_x_discrete(labels = function(x) stringr::str_wrap(x, width = 16)) +
-  labs(title = "MCMC convergence across models and base-rate groups",
-       subtitle = "Cell: highest group-level R-hat (number of parameters failing R-hat/ESS checks)",
-       x = "Computational model", y = "Experimental group") +
-  theme_minimal(base_size = 12) +
-  theme(panel.grid = element_blank(),
-        axis.text.x = element_text(angle = 25, hjust = 1),
-        plot.title = element_text(face = "bold"))
-print(p_heat)
-ggsave(file.path(output_dir, "01_model_group_max_rhat_heatmap.png"),
-       p_heat, width = 13, height = 6.5, dpi = 300)
-ggsave(file.path(output_dir, "01_model_group_max_rhat_heatmap.pdf"),
-       p_heat, width = 13, height = 6.5)
-
-# 7. GROUP MEANS ACROSS MODELS -----------------------------------------------
-# Do not assume different models have the same mu_pr index mapping.
-# Compare only explicitly named transformed group-level parameters.
-selected <- all_diag |>
-  filter(variable %in% c("mu_alpha", "mu_beta", "mu_lambda", "mu_delta",
-                         "mu_eta", "mu_alpha0", "mu_beta0", "mu_rho"),
-         status != "NOT IDENTIFIED", status != "FIXED / CONSTANT") |>
-  mutate(variable = factor(variable, levels = c("mu_alpha", "mu_beta",
-                                                "mu_lambda", "mu_delta", "mu_eta", "mu_alpha0",
-                                                "mu_beta0", "mu_rho")),
-         group = factor(group, levels = names(groups)),
-         model = factor(model, levels = names(models)))
-write_csv(selected, file.path(output_dir, "06_named_group_parameter_diagnostics.csv"))
-
-if (nrow(selected)) {
-  p_parameters <- ggplot(selected, aes(variable, rhat, colour = model, group = model)) +
-    geom_hline(yintercept = RHAT_LIMIT, colour = "firebrick", linetype = "dashed") +
-    geom_point(position = position_dodge(width = .55), size = 2) +
-    facet_wrap(~ group, ncol = 2, scales = "free_x") +
-    scale_x_discrete(labels = c(mu_alpha = "alpha", mu_beta = "beta",
-                                mu_lambda = "lambda", mu_delta = "delta", mu_eta = "eta",
-                                mu_alpha0 = "alpha0", mu_beta0 = "beta0", mu_rho = "rho")) +
-    labs(title = "R-hat of named group parameters, by model",
-         subtitle = "Dashed line: 1.01 (below is preferred)",
-         x = NULL, y = "R-hat", colour = "Model") +
-    theme_bw(base_size = 11) +
-    theme(axis.text.x = element_text(angle = 35, hjust = 1),
-          legend.position = "bottom", legend.title = element_blank())
-  print(p_parameters)
-  ggsave(file.path(output_dir, "02_parameter_rhat_by_model.png"),
-         p_parameters, width = 14, height = 10, dpi = 300)
-  ggsave(file.path(output_dir, "02_parameter_rhat_by_model.pdf"),
-         p_parameters, width = 14, height = 10)
-}
-
-cat("\nFiles saved in:\n", output_dir, "\n")
-cat("\nIMPORTANT: A low MAX R-hat is not proof of full convergence.\n")
-cat("This run checked group-level parameters and hyperparameters",
-    if (INCLUDE_PARTICIPANT_PARAMETERS) "and participant parameters." else "only.\n")
-cat("Check divergent transitions and participant parameters before final inference.\n")
-cat("Fixed Delta=0.10 must not count as an estimated parameter.\n")
-cat("Rho is excluded as not identified in the uninstructed groups.\n")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-############################################################
-# LEARNING + TWO CHANNELS + INSTRUCTION
-#
-# No eta.
-# No LOO.
-# No file picker.
-# No files saved.
-#
-# Plots: RStudio Plots pane
-# Statistics: Console and named objects in Environment
-############################################################
-
-suppressPackageStartupMessages({
-  library(cmdstanr)
-  library(tidyverse)
-  library(posterior)
-})
-
-############################################################
-# 1. PATHS AND GROUPS
-############################################################
-
-project_dir <- path.expand(
-  "~/Documents/GitHub/reliable_info_bias"
-)
-
+project_dir <- path.expand("~/Documents/GitHub/reliable_info_bias")
 fits_dir <- file.path(
   project_dir,
-  "stan", "results", "fits", "exp11_unaware"
+  "stan/results/fits/exp11_unaware"
 )
-
-group_levels <- c(
-  "Implicit Unaware",
-  "Implicit Aware",
-  "Explicit Undirected",
-  "Explicit True",
-  "Explicit Deceptive"
+output_dir <- file.path(
+  project_dir,
+  "stan/results/four_model_analysis"
 )
+ANALYSIS_MODEL <- "learning_2channel_instr"
+RUN_LOO <- TRUE
+# Parent of the exact saved-LOO folder stan/results/loo/exp11_unaware.
+LOO_DIR <- file.path(project_dir, "stan/results/loo")
+SHOW_PLOTS <- TRUE
+LOO_CORES <- 2L
+SEED <- 4321L
 
-group_cols <- c(
-  "Implicit Unaware"    = "#F4A3A3",
-  "Implicit Aware"      = "#8FD694",
-  "Explicit Undirected" = "#E69F00",
-  "Explicit True"       = "#1B7837",
-  "Explicit Deceptive"  = "#8B0000"
+# ==============================================================================
+# 2. PACKAGES
+# ==============================================================================
+
+required_packages <- c(
+  "cmdstanr",
+  "posterior",
+  "loo",
+  "dplyr",
+  "tidyr",
+  "ggplot2"
 )
-
-group_axis_labels <- c(
-  "Implicit Unaware"    = "Implicit\nUnaware",
-  "Implicit Aware"      = "Implicit\nAware",
-  "Explicit Undirected" = "Explicit\nUndirected",
-  "Explicit True"       = "Explicit\nTrue",
-  "Explicit Deceptive"  = "Explicit\nDeceptive"
-)
-
-fit_files <- c(
-  "Implicit Unaware" =
-    "learning_2channel_instr_unaware_exp11.rdata",
-  "Implicit Aware" =
-    "learning_2channel_instr_aware_exp11.rdata",
-  "Explicit Undirected" =
-    "learning_2channel_instr_aware_exp12.rdata",
-  "Explicit True" =
-    "learning_2channel_instr_truthful_exp13.rdata",
-  "Explicit Deceptive" =
-    "learning_2channel_instr_deceptive_exp13.rdata"
-)
-
-paths <- file.path(fits_dir, unname(fit_files))
-
-if (any(!file.exists(paths))) {
+missing_packages <- required_packages[!vapply(
+  required_packages,
+  requireNamespace,
+  logical(1),
+  quietly = TRUE
+)]
+if (length(missing_packages)) {
   stop(
-    "Missing files:\n",
-    paste(paths[!file.exists(paths)], collapse = "\n")
+    "Install these packages before running: ",
+    paste(missing_packages, collapse = ", "),
+    "\nFor cmdstanr, use the Stan R package repository."
+  )
+}
+suppressPackageStartupMessages({
+  library(cmdstanr)
+  library(posterior)
+  library(loo)
+  library(dplyr)
+  library(tidyr)
+  library(ggplot2)
+})
+set.seed(SEED)
+figure_dir <- file.path(output_dir, "parameter_and_loo_figures")
+table_dir <- file.path(output_dir, "tables")
+cache_dir <- file.path(output_dir, "loo_cache")
+for (folder in c(figure_dir, table_dir, cache_dir)) {
+  dir.create(
+    folder,
+    recursive = TRUE,
+    showWarnings = FALSE
   )
 }
 
-SEED <- 12345L
+# ==============================================================================
+# 3. GROUPS, MODELS AND PARAMETERS
+# ==============================================================================
 
-############################################################
-# 2. PARAMETERS
-############################################################
-
-parameter_names <- c(
-  "mu_alpha",
-  "mu_beta",
-  "mu_lambda",
-  "mu_delta",
-  "mu_alpha0",
-  "mu_beta0",
-  "mu_rho",
-  "Delta"
+groups <- c(
+  IU = "unaware_exp11",
+  IA = "aware_exp11",
+  EU = "aware_exp12",
+  ET = "truthful_exp13",
+  ED = "deceptive_exp13"
+)
+group_labels <- c(
+  IU = "Implicit Unaware",
+  IA = "Implicit Aware",
+  EU = "Explicit Undirected",
+  ET = "Explicit True",
+  ED = "Explicit Deceptive"
+)
+group_cols <- c(
+  IU = "#F4A3A3",
+  IA = "#8FD694",
+  EU = "#E69F00",
+  ET = "#1B7837",
+  ED = "#8B0000"
+)
+model_labels <- c(
+  simple = "Simple",
+  learning = "Learning",
+  learning_2channels = "Learning + two channels",
+  learning_2channel_instr = "Learning + two channels + instruction"
+)
+model_axis <- c(
+  simple = "Simple",
+  learning = "Learning",
+  learning_2channels = "Learning +\ntwo channels",
+  learning_2channel_instr = "Learning + two\nchannels + instruction"
+)
+file_prefix <- c(
+  simple = "simple",
+  learning = "learning",
+  learning_2channels = "learning_2channels",
+  learning_2channel_instr = "learning_2channel_instr"
 )
 
+model_parameters <- list(
+  simple = c("mu_alpha", "mu_beta", "mu_lambda"),
+  learning = c(
+    "mu_alpha",
+    "mu_beta",
+    "mu_lambda",
+    "mu_delta"
+  ),
+  learning_2channels = c(
+    "mu_alpha",
+    "mu_beta",
+    "mu_lambda",
+    "mu_delta",
+    "mu_alpha0",
+    "mu_beta0"
+  ),
+  learning_2channel_instr = c(
+    "mu_alpha",
+    "mu_beta",
+    "mu_lambda",
+    "mu_delta",
+    "mu_alpha0",
+    "mu_beta0"
+  )
+)
 parameter_labels <- c(
-  mu_alpha  = "alpha",
-  mu_beta   = "beta",
+  mu_alpha = "alpha",
+  mu_beta = "beta",
   mu_lambda = "lambda",
-  mu_delta  = "delta",
+  mu_delta = "delta",
   mu_alpha0 = "alpha[0]",
-  mu_beta0  = "beta[0]",
-  mu_rho    = "rho",
-  Delta     = "Delta"
+  mu_beta0 = "beta[0]"
 )
-
-# Reference lines are descriptive benchmarks.
-# A posterior interval excluding a boundary such as zero
-# is not, by itself, a test against a point-null model.
 reference_values <- c(
-  mu_alpha  = 1,
-  mu_beta   = 0,
+  mu_alpha = 1,
+  mu_beta = 0,
   mu_lambda = 0,
-  mu_delta  = 1,
+  mu_delta = 1,
   mu_alpha0 = 1,
-  mu_beta0  = 0
+  mu_beta0 = 0
 )
+stopifnot(ANALYSIS_MODEL %in% names(model_parameters))
 
-parameters_for_group <- function(group_name) {
-  
-  pars <- parameter_names
-  
-  # Instruction parameters are not interpreted in
-  # groups that received no instruction.
-  if (group_name %in% c(
-    "Implicit Unaware",
-    "Implicit Aware"
-  )) {
-    pars <- setdiff(pars, c("mu_rho", "Delta"))
-  }
-  
-  # Delta applies only to the undirected instruction.
-  if (group_name != "Explicit Undirected") {
-    pars <- setdiff(pars, "Delta")
-  }
-  
-  pars
-}
+# ==============================================================================
+# 4. FIT FILES
+# ==============================================================================
 
-############################################################
-# 3. LOAD FITS
-############################################################
-
-load_fit <- function(filename) {
-  
-  path <- file.path(fits_dir, filename)
-  env <- new.env()
-  
-  loaded <- load(path, envir = env)
-  
-  fit_names <- loaded[
-    vapply(
-      loaded,
-      function(nm) inherits(env[[nm]], "CmdStanMCMC"),
-      logical(1)
-    )
-  ]
-  
-  if (length(fit_names) != 1L) {
-    stop(
-      "Expected exactly one CmdStanMCMC fit in:\n",
-      path
-    )
-  }
-  
-  env[[fit_names]]
-}
-
-fits <- setNames(
-  lapply(unname(fit_files), load_fit),
-  names(fit_files)
+catalogue <- expand.grid(
+  group = names(groups),
+  model = names(model_labels),
+  stringsAsFactors = FALSE
 )
-
-############################################################
-# 4. CHECK AND EXTRACT NAMED PARAMETERS
-############################################################
-
-# Use named transformed outputs directly.
-# Do not guess mu_pr indices or parameter transformations.
-
-extract_group_draws <- function(fit, group_name) {
-  
-  available <- posterior::variables(fit$draws())
-  required <- parameters_for_group(group_name)
-  
-  if ("mu_eta" %in% available) {
-    stop(
-      group_name,
-      ": this fit contains mu_eta. ",
-      "Check that it is the model WITHOUT eta."
-    )
-  }
-  
-  missing <- setdiff(required, available)
-  
-  if (length(missing)) {
-    stop(
-      "Missing named parameters for ", group_name, ":\n",
-      paste(missing, collapse = ", "),
-      "\nCheck the Stan model's saved parameter names."
-    )
-  }
-  
-  d <- as.data.frame(
-    posterior::as_draws_matrix(
-      fit$draws(variables = required)
-    )
-  )
-  
-  d <- d[, required, drop = FALSE]
-  
-  if (!nrow(d) || any(!is.finite(as.matrix(d)))) {
-    stop("Missing or non-finite draws for ", group_name)
-  }
-  
-  as_tibble(d) %>%
-    mutate(
-      group = group_name,
-      draw_id = row_number(),
-      .before = 1
-    )
-}
-
-draws_wide <- imap_dfr(
-  fits,
-  extract_group_draws
-) %>%
-  mutate(
-    group = factor(group, levels = group_levels)
-  )
-
-draws_long <- draws_wide %>%
-  pivot_longer(
-    all_of(parameter_names),
-    names_to = "parameter",
-    values_to = "value"
-  ) %>%
-  filter(is.finite(value)) %>%
-  mutate(
-    parameter = factor(
-      parameter,
-      levels = parameter_names
-    ),
-    parameter_clean = factor(
-      unname(parameter_labels[as.character(parameter)]),
-      levels = unname(parameter_labels)
-    )
-  )
-
-cat("\nPosterior draws per group:\n")
-print(count(draws_wide, group))
-
-############################################################
-# 5. PARAMETER DIAGNOSTICS
-############################################################
-
-parameter_diagnostics <- imap_dfr(
-  fits,
-  function(fit, group_name) {
-    
-    fit$summary(
-      variables = parameters_for_group(group_name)
-    ) %>%
-      as_tibble() %>%
-      mutate(group = group_name, .before = 1)
-  }
+catalogue$filename <- paste0(
+  unname(file_prefix[catalogue$model]),
+  "_",
+  groups[catalogue$group],
+  ".rdata"
 )
-
-cat("\nDIAGNOSTICS FOR THE PLOTTED PARAMETERS\n")
-print(parameter_diagnostics, n = Inf, width = Inf)
-
-if (
-  any(parameter_diagnostics$rhat > 1.01, na.rm = TRUE)
-) {
-  warning(
-    "Some plotted parameters have R-hat > 1.01. ",
-    "Check convergence before interpreting comparisons."
+stopifnot(nrow(catalogue) == 20L, !anyDuplicated(catalogue$filename))
+# Exact names as shown in Finder: four named families with five files each.
+# An explicit check prevents accidentally dropping "learning_" from the
+# two-channel (non-instruction) filename prefix in future revisions.
+files_in_finder <- c(
+  "simple_unaware_exp11.rdata",
+  "simple_aware_exp11.rdata",
+  "simple_aware_exp12.rdata",
+  "simple_truthful_exp13.rdata",
+  "simple_deceptive_exp13.rdata",
+  "learning_unaware_exp11.rdata",
+  "learning_aware_exp11.rdata",
+  "learning_aware_exp12.rdata",
+  "learning_truthful_exp13.rdata",
+  "learning_deceptive_exp13.rdata",
+  "learning_2channels_unaware_exp11.rdata",
+  "learning_2channels_aware_exp11.rdata",
+  "learning_2channels_aware_exp12.rdata",
+  "learning_2channels_truthful_exp13.rdata",
+  "learning_2channels_deceptive_exp13.rdata",
+  "learning_2channel_instr_unaware_exp11.rdata",
+  "learning_2channel_instr_aware_exp11.rdata",
+  "learning_2channel_instr_aware_exp12.rdata",
+  "learning_2channel_instr_truthful_exp13.rdata",
+  "learning_2channel_instr_deceptive_exp13.rdata"
+)
+stopifnot(
+  length(files_in_finder) == 20L,
+  setequal(catalogue$filename, files_in_finder)
+)
+cat("\nExpected fit files (4 models x 5 groups):\n")
+print(catalogue[, c("group", "model", "filename")], row.names = FALSE)
+catalogue$path <- file.path(fits_dir, catalogue$filename)
+if (any(!file.exists(catalogue$path))) {
+  stop(
+    "Missing fitted-model files:\n",
+    paste(
+      catalogue$path[!file.exists(catalogue$path)],
+      collapse = "\n"
+    )
   )
 }
+# Identity of every input file also protects against accidentally reusing old LOO caches.
+message("Fingerprinting the 20 input files. This can take a few minutes.")
+catalogue$md5 <- unname(tools::md5sum(catalogue$path))
+write.csv(
+  catalogue,
+  file.path(table_dir, "input_files.csv"),
+  row.names = FALSE
+)
+# ==============================================================================
+# 5. GENERAL HELPERS
+# ==============================================================================
 
-# Attempt to display sampler diagnostics too.
-# Some saved fits may not retain the necessary sampler data.
-sampler_diagnostics <- imap(
-  fits,
-  function(fit, group_name) {
-    
+issues <- list()
+record_issue <- function(group, model, stage, message_text) {
+  issues[[length(issues) + 1L]] <<- data.frame(
+    group = group,
+    model = model,
+    stage = stage,
+    message = message_text
+  )
+  write.csv(
+    bind_rows(issues),
+    file.path(table_dir, "analysis_issues.csv"),
+    row.names = FALSE
+  )
+  message(
+    group,
+    " / ",
+    model,
+    " / ",
+    stage,
+    ": ",
+    message_text
+  )
+}
+save_table <- function(x, name) {
+  write.csv(
+    x,
+    file.path(table_dir, paste0(name, ".csv")),
+    row.names = FALSE
+  )
+}
+save_plot_both <- function(p, name, width = 11, height = 7) {
+  if (SHOW_PLOTS) {
     tryCatch(
-      fit$diagnostic_summary(),
+      print(p),
       error = function(e) {
-        message(
-          group_name,
-          ": sampler diagnostics unavailable: ",
-          conditionMessage(e)
+        record_issue(
+          "all", ANALYSIS_MODEL, "plot display",
+          paste(name, conditionMessage(e))
         )
-        NULL
       }
     )
   }
+  ggsave(
+    file.path(figure_dir, paste0(name, ".png")),
+    p,
+    width = width,
+    height = height,
+    dpi = 300,
+    bg = "white"
+  )
+  ggsave(
+    file.path(figure_dir, paste0(name, ".pdf")),
+    p,
+    width = width,
+    height = height,
+    bg = "white"
+  )
+}
+theme_set(theme_bw(base_size = 12) +
+            theme(
+              panel.grid.minor = element_blank(),
+              legend.position = "bottom",
+              strip.background = element_rect(fill = "grey95")
+            ))
+summary_values <- function(x) {
+  data.frame(
+    mean = mean(x),
+    median = median(x),
+    sd = sd(x),
+    lower = unname(quantile(x, .025)),
+    upper = unname(quantile(x, .975))
+  )
+}
+
+# ==============================================================================
+# 6. LOAD FITS AND IDENTIFY VALID TRIALS
+# ==============================================================================
+
+# Recover portable, cached draws from .rdata. Do not guess replacement CSV paths.
+load_bundle <- function(path) {
+  env <- new.env(parent = globalenv())
+  loaded <- load(path, envir = env)
+  candidates <- loaded[vapply(
+    loaded,
+    function(nm) inherits(env[[nm]], "CmdStanMCMC"),
+    logical(1)
+  )]
+  if (length(candidates) > 1L) stop(
+    "Expected at most one CmdStanMCMC object in ", path,
+    "; found ", length(candidates), "."
+  )
+  fit <- if (length(candidates) == 1L) env[[candidates]] else NULL
+  # Files can contain a CmdStanMCMC, a precomputed loo object, or both.
+  list(fit = fit, env = env, loaded_names = loaded)
+  
+}
+
+# Build the actual observations from the data saved with the fit.
+# Vector log_lik is assumed to follow the supplied Stan code: participant-major,
+# then chronological trial order, omitting padded trials. Matrix output is indexed
+# explicitly. The within-participant ordinal is used because original TrialNumber
+# is not generally saved in data_list; stimuli and choices are checked as well.
+observation_metadata <- function(env) {
+  if (!exists("data_list", envir = env, inherits = FALSE) ||
+      !exists("subjs", envir = env, inherits = FALSE)) return(NULL)
+  dat <- env$data_list
+  required <- c(
+    "Tsubj",
+    "sample",
+    "choice",
+    "color",
+    "proba"
+  )
+  if (!all(required %in% names(dat))) return(NULL)
+  ids <- as.character(env$subjs)
+  if (length(ids) != length(dat$Tsubj) || anyNA(ids) || anyDuplicated(ids)) {
+    stop("Participant IDs are missing, duplicated or inconsistent with Tsubj.")
+  }
+  rows <- vector("list", sum(dat$Tsubj))
+  k <- 0L
+  for (n in seq_along(ids)) {
+    for (t in seq_len(dat$Tsubj[n])) {
+      k <- k + 1L
+      s <- dat$sample[n,t]
+      if (!is.finite(s) || s < 1 || s != as.integer(s)) stop("Invalid sample count.")
+      colour <- dat$color[n,t,seq_len(s)]
+      probability <- dat$proba[n,t,seq_len(s)]
+      choice <- dat$choice[n,t]
+      if (!all(colour %in% 1:2) || !choice %in% 1:2 ||
+          any(!is.finite(probability)) || any(probability <= 0 | probability >= 1)) {
+        stop("Invalid observation data.")
+      }
+      feedback <- if ("feedback" %in% names(dat)) dat$feedback[n,t] else NA_real_
+      evidence <- sum(ifelse(colour == 1, 1, -1) * qlogis(probability))
+      rows[[k]] <- data.frame(
+        subject = ids[n],
+        n = n,
+        trial = t,
+        choice = choice,
+        samples = s,
+        colours = paste(colour, collapse = ","),
+        reliabilities = paste(
+          sprintf("%.12g", probability),
+          collapse = ","
+        ),
+        feedback = feedback,
+        net_evidence = evidence
+      )
+    }
+  }
+  bind_rows(rows)
+}
+
+# Return iterations x chains x valid observations, excluding padded cells.
+extract_observation_draws <- function(fit, variable, meta) {
+  a <- as.array(fit$draws(
+    variables = variable,
+    format = "draws_array"
+  ))
+  nm <- gsub(" ", "", dimnames(a)[[3]])
+  vector_pattern <- paste0("^", variable, "\\[([0-9]+)\\]$")
+  matrix_pattern <- paste0("^", variable, "\\[([0-9]+),([0-9]+)\\]$")
+  if (all(grepl(vector_pattern, nm))) {
+    index <- as.integer(sub(vector_pattern, "\\1", nm))
+    if (!identical(sort(index), seq_along(index))) stop(
+      "Nonconsecutive ",
+      variable,
+      " indices."
+    )
+    if (!is.null(meta) && length(index) != nrow(meta)) stop(
+      variable,
+      " length does not match valid trials."
+    )
+    return(a[,,order(index),drop = FALSE])
+  }
+  if (all(grepl(matrix_pattern, nm)) && !is.null(meta)) {
+    wanted <- paste0(variable, "[", meta$n, ",", meta$trial, "]")
+    index <- match(wanted, nm)
+    if (anyNA(index)) stop(
+      "Missing valid-trial cells in ",
+      variable
+    )
+    return(a[,,index,drop = FALSE])
+  }
+  stop(
+    "Unsupported ",
+    variable,
+    " layout or missing trial metadata."
+  )
+}
+
+# ==============================================================================
+# 7. CONVERGENCE DIAGNOSTICS
+# ==============================================================================
+
+# Sampler diagnostics may be unavailable when a moved RData file refers to old CSVs.
+# Missing diagnostics are recorded explicitly and cannot count as a clean audit.
+audit_fit <- function(fit, available, group, model) {
+  diagnostic_vars <- available[grepl(
+    "^(mu_|sigma_pr\\[|param_raw\\[|params\\[)",
+    available
+  )]
+  diagnostic_vars <- setdiff(diagnostic_vars, "mu_rho")
+  # Fixed columns, such as params[,7] = 0.90, have undefined R-hat by construction.
+  draws <- fit$draws(
+    variables = diagnostic_vars,
+    format = "draws_array"
+  )
+  variable_sd <- apply(as.array(draws), 3, sd)
+  fixed <- names(variable_sd)[variable_sd == 0]
+  varying <- setdiff(diagnostic_vars, fixed)
+  if (!length(varying)) stop("No varying parameters available for diagnostics.")
+  stats <- as.data.frame(posterior::summarise_draws(
+    posterior::subset_draws(draws, variable = varying)))
+  stats$group <- group
+  stats$model <- model
+  stats$screen_flag <- !is.finite(stats$rhat) | stats$rhat > 1.01 |
+    !is.finite(stats$ess_bulk) | stats$ess_bulk < 400 |
+    !is.finite(stats$ess_tail) | stats$ess_tail < 400
+  sampler <- tryCatch(
+    as.data.frame(fit$diagnostic_summary()),
+    error = function(e) {
+      record_issue(
+        group,
+        model,
+        "sampler diagnostics",
+        conditionMessage(e)
+      )
+      NULL
+    }
+  )
+  sampler_ok <- !is.null(sampler) &&
+    all(c(
+      "num_divergent",
+      "num_max_treedepth",
+      "ebfmi"
+    ) %in% names(sampler)) &&
+    all(is.finite(as.matrix(sampler[c(
+      "num_divergent",
+      "num_max_treedepth",
+      "ebfmi"
+    )]))) &&
+    all(sampler$num_divergent == 0) && all(sampler$num_max_treedepth == 0) && all(sampler$ebfmi >= .3)
+  if (!is.null(sampler)) {
+    sampler$group <- group
+    sampler$model <- model
+  }
+  overview <- data.frame(
+    group = group,
+    model = model,
+    max_rhat = max(stats$rhat, na.rm = TRUE),
+    min_ess_bulk = min(stats$ess_bulk, na.rm = TRUE),
+    min_ess_tail = min(stats$ess_tail, na.rm = TRUE),
+    flagged_parameters = sum(stats$screen_flag),
+    fixed_columns_excluded = paste(fixed, collapse = "; "),
+    sampler_available = !is.null(sampler),
+    sampler_screen_passed = sampler_ok,
+    diagnostics_passed = !any(stats$screen_flag) && sampler_ok
+  )
+  list(
+    model_parameters = stats,
+    sampler = sampler,
+    overview = overview
+  )
+}
+
+# ==============================================================================
+# 8. USE EXISTING SAVED LOO, FALLING BACK TO COMPUTATION
+# ==============================================================================
+
+# The saved LOO files use their own exact names, shown in Finder.
+# In particular: fitted model "learning_2channels_..." -> saved LOO "2channels_...".
+loo_prefix <- c(
+  simple = "simple",
+  learning = "learning",
+  learning_2channels = "2channels",
+  learning_2channel_instr = "learning_2channel_instr"
+)
+loo_file_candidates <- function(row) {
+  filename <- paste0(loo_prefix[[row$model]], "_",
+                     groups[[row$group]], ".rdata")
+  path <- file.path(LOO_DIR, "exp11_unaware", filename)
+  if (file.exists(path)) return(path)
+  character(0)
+}
+
+# LOO objects can have been saved directly as RDS, inside a named list,
+# or as one of the objects in an RData file.
+collect_loo_objects <- function(x, depth = 0L) {
+  if (inherits(x, "loo")) return(list(x))
+  if (depth >= 4L || !is.list(x)) return(list())
+  out <- list()
+  for (item in x) {
+    out <- c(out, collect_loo_objects(item, depth + 1L))
+    if (length(out) > 30L) break
+  }
+  out
+}
+
+read_saved_loo <- function(path) {
+  if (grepl("\\.rds$", path, ignore.case = TRUE)) {
+    container <- readRDS(path)
+  } else {
+    e <- new.env(parent = globalenv())
+    loaded <- load(path, envir = e)
+    container <- mget(loaded, envir = e, inherits = FALSE)
+  }
+  objs <- collect_loo_objects(container)
+  if (length(objs) != 1L) stop("Expected exactly one loo object in ", path,
+                               "; found ", length(objs), ".")
+  obj <- objs[[1]]
+  if (is.null(obj$pointwise) || !is.matrix(obj$pointwise) ||
+      !all(c("elpd_loo", "p_loo") %in% rownames(obj$estimates))) {
+    stop("Saved object lacks valid pointwise LOO or estimate components: ", path)
+  }
+  # Occasionally saved results contain their original observation metadata.
+  metadata <- NULL
+  if (is.list(container) && !inherits(container, "loo")) {
+    if (is.data.frame(container$metadata)) metadata <- container$metadata
+    if (is.null(metadata) && is.list(container$result) &&
+        is.data.frame(container$result$metadata)) metadata <- container$result$metadata
+  }
+  list(loo = obj, metadata = metadata)
+}
+
+load_saved_loo_for_fit <- function(row) {
+  candidates <- loo_file_candidates(row)
+  if (!length(candidates)) return(NULL)
+  if (length(candidates) > 1L) stop(
+    "Ambiguous saved LOO objects for ", row$model, "/", row$group,
+    ". Keep a single matching object or specify its path:\n",
+    paste(candidates, collapse = "\n"))
+  path <- candidates[[1]]
+  loaded <- read_saved_loo(path)
+  result <- list(
+    loo = loaded$loo,
+    metadata = loaded$metadata,
+    draws = NA_integer_,
+    source = path,
+    # Only explicit saved metadata can establish association of LOO rows with
+    # concrete trials. Metadata inferred later from the fit is NOT verification.
+    order_verified = !is.null(loaded$metadata)
+  )
+  message("Using saved LOO for ", row$group, " / ", row$model,
+          " from ", basename(path))
+  result
+}
+
+compute_loo <- function(fit, meta, row) {
+  cache_path <- file.path(cache_dir,
+                          paste0(row$model, "_", row$group, ".rds"))
+  signature <- list(version = 4L, md5 = row$md5,
+                    loo_version = as.character(packageVersion("loo")))
+  if (file.exists(cache_path)) {
+    cached <- tryCatch(readRDS(cache_path), error = function(e) NULL)
+    if (!is.null(cached) && identical(cached$signature, signature))
+      return(cached$result)
+  }
+  if (is.null(fit)) stop("No CmdStanMCMC object and no saved LOO object.")
+  a <- extract_observation_draws(fit, "log_lik", meta)
+  if (any(!is.finite(a))) stop("Non-finite log_lik values.")
+  if (!is.null(meta) && dim(a)[3] != nrow(meta))
+    stop("log_lik/valid-trial count mismatch.")
+  centered <- sweep(a, 3, apply(a, 3, max), "-")
+  r_eff <- loo::relative_eff(exp(centered), cores = LOO_CORES)
+  rm(centered)
+  obj <- loo::loo(a, r_eff = r_eff, cores = LOO_CORES)
+  result <- list(
+    loo = obj,
+    metadata = meta,
+    draws = dim(a)[1] * dim(a)[2],
+    source = "recomputed_from_fit_log_lik",
+    # Only a generated vector with explicit saved observation ordering can
+    # establish pointwise trial identity. See observation_metadata() notes.
+    order_verified = !is.null(meta)
+  )
+  saveRDS(list(signature = signature, result = result), cache_path)
+  result
+}
+
+# Search the *exact named .rdata fit file* for an embedded loo object.
+# The filenames in Finder do not tell us whether those files actually contain LOO.
+load_embedded_loo <- function(bundle, row, meta) {
+  names_to_check <- setdiff(bundle$loaded_names,
+                            bundle$loaded_names[vapply(bundle$loaded_names,
+                                                       function(n) inherits(bundle$env[[n]], "CmdStanMCMC"),
+                                                       logical(1))])
+  found <- list()
+  for (nm in names_to_check) {
+    z <- collect_loo_objects(bundle$env[[nm]])
+    if (length(z)) found <- c(found, z)
+  }
+  if (!length(found)) return(NULL)
+  if (length(found) != 1L) stop("More than one embedded loo result in ",
+                                row$filename, "; cannot select one safely.")
+  obj <- found[[1L]]
+  if (!is.matrix(obj$pointwise) ||
+      !all(c("elpd_loo", "p_loo") %in% rownames(obj$estimates)))
+    stop("Embedded LOO object has incomplete components in ", row$filename)
+  if (!is.null(meta) && nrow(obj$pointwise) != nrow(meta))
+    stop("Embedded LOO observations do not match saved data in ", row$filename)
+  list(loo = obj, metadata = meta, draws = NA_integer_,
+       source = paste0("embedded in ", row$filename),
+       order_verified = FALSE)
+}
+
+# Create an explicit inventory before any model comparisons.
+loo_input_manifest <- bind_rows(lapply(seq_len(nrow(catalogue)), function(i) {
+  row <- catalogue[i, ]
+  candidates <- loo_file_candidates(row)
+  data.frame(group = row$group, model = row$model,
+             n_matches = length(candidates),
+             matched_paths = paste(candidates, collapse = "; "))
+}))
+save_table(loo_input_manifest, "saved_loo_input_manifest")
+print(loo_input_manifest[, c("group", "model", "n_matches")], row.names = FALSE)
+
+# ==============================================================================
+# 9. READ THE FITS AND EXTRACT RESULTS
+# ==============================================================================
+
+# Process one large file at a time to avoid retaining all 20 fitted models.
+all_draws <- list()
+all_diagnostics <- list()
+all_sampler <- list()
+all_overviews <- list()
+fixed_audit <- list()
+loo_results <- list()
+for (i in seq_len(nrow(catalogue))) {
+  row <- catalogue[i, ]
+  group <- row$group
+  model <- row$model
+  key <- paste(group, model, sep = "/")
+  message("[", i, "/", nrow(catalogue), "] ", row$filename)
+  
+  # Read the exact named input independently of plotting/parameter diagnostics.
+  bundle <- tryCatch(load_bundle(row$path), error = function(e) {
+    record_issue(group, model, "open RData", conditionMessage(e))
+    NULL
+  })
+  if (is.null(bundle)) next
+  fit <- bundle$fit
+  meta <- tryCatch(observation_metadata(bundle$env), error = function(e) {
+    record_issue(group, model, "trial metadata", conditionMessage(e))
+    NULL
+  })
+  
+  if (RUN_LOO) {
+    # In this order: embedded in exact .rdata; separately saved LOO;
+    # recompute from that fit's log_lik. Each attempt is documented.
+    z <- tryCatch(load_embedded_loo(bundle, row, meta), error = function(e) {
+      record_issue(group, model, "embedded LOO", conditionMessage(e))
+      NULL
+    })
+    if (is.null(z)) {
+      z <- tryCatch(load_saved_loo_for_fit(row), error = function(e) {
+        record_issue(group, model, "saved LOO", conditionMessage(e))
+        NULL
+      })
+    }
+    if (!is.null(z) && !is.null(meta)) {
+      if (nrow(z$loo$pointwise) != nrow(meta)) {
+        record_issue(group, model, "LOO alignment",
+                     "Saved LOO observation count differs from fitted data; rebuilding.")
+        z <- NULL
+      } else if (is.null(z$metadata)) {
+        z$metadata <- meta
+        z$order_verified <- FALSE
+      } else {
+        fields <- c("subject", "trial", "choice", "samples",
+                    "colours", "reliabilities")
+        if (!all(fields %in% names(z$metadata)) ||
+            !isTRUE(all.equal(z$metadata[fields], meta[fields],
+                              check.attributes = FALSE))) {
+          record_issue(group, model, "LOO alignment",
+                       "Saved LOO metadata disagrees with fitted observations; rebuilding.")
+          z <- NULL
+        }
+      }
+    }
+    if (is.null(z)) {
+      z <- tryCatch(compute_loo(fit, meta, row), error = function(e) {
+        record_issue(group, model, "LOO reconstruction", conditionMessage(e))
+        NULL
+      })
+    }
+    loo_results[[key]] <- z
+  }
+  
+  # The five-group parameter figures are computed only for the instruction
+  # model. Other models may have different parameter names/definitions; those
+  # differences cannot prevent their LOO evaluation above.
+  if (!is.null(fit)) {
+    tryCatch({
+      expected <- model_parameters[[model]]
+      d <- as.data.frame(posterior::as_draws_df(
+        fit$draws(variables = expected)))
+      missing <- setdiff(expected, names(d))
+      if (length(missing)) stop(
+        "Missing group parameter draws: ", paste(missing, collapse = ", "))
+      if (any(!is.finite(as.matrix(d[expected]))))
+        stop("Non-finite group parameter draws.")
+      d$group <- group
+      d$model <- model
+      all_draws[[key]] <- d
+      
+      # Extract available fitted-model parameters, then audit sampler if possible.
+      available <- posterior::variables(fit$draws())
+      if ("mu_eta" %in% available)
+        record_issue(group, model, "model specification",
+                     "This fit contains mu_eta: verify its definition before comparing parameters.")
+      audit <- audit_fit(fit, available, group, model)
+      all_diagnostics[[key]] <- audit$model_parameters
+      all_sampler[[key]] <- audit$sampler
+      all_overviews[[key]] <- audit$overview
+      if (!isTRUE(audit$overview$diagnostics_passed))
+        record_issue(group, model, "convergence",
+                     "Convergence screen did not pass or sampler diagnostics unavailable.")
+      for (p in intersect(c("mu_rho", "Delta"), available)) {
+        x <- as.numeric(fit$draws(variables = p, format = "draws_matrix"))
+        fixed_audit[[paste(key, p)]] <- data.frame(
+          group = group, model = model, parameter = p,
+          minimum = min(x), maximum = max(x), fixed = length(unique(x)) == 1L)
+        if (model == "learning_2channel_instr" &&
+            ((p == "mu_rho" && any(abs(x - .9) > 1e-8)) || p == "Delta")) {
+          record_issue(group, model, "instruction specification",
+                       paste(p, "differs from fixed-rho/no-Delta: check original Stan model."))
+        }
+      }
+    }, error = function(e) {
+      record_issue(group, model, "parameter analysis", conditionMessage(e))
+    })
+  } else {
+    record_issue(group, model, "parameter analysis",
+                 "No CmdStanMCMC object in .rdata; cannot extract parameter draws.")
+  }
+  rm(bundle, fit, meta)
+  invisible(gc())
+}
+
+# Save an audit showing which of the 20 LOO objects is actually present.
+loo_loaded_manifest <- bind_rows(lapply(seq_len(nrow(catalogue)), function(i) {
+  row <- catalogue[i, ]
+  key <- paste(row$group, row$model, sep = "/")
+  z <- loo_results[[key]]
+  data.frame(group = row$group, model = row$model,
+             loaded = !is.null(z),
+             n_obs = if (is.null(z)) NA_integer_ else nrow(z$loo$pointwise),
+             source = if (is.null(z)) "NOT LOADED" else z$source,
+             order_verified = if (is.null(z)) FALSE else isTRUE(z$order_verified),
+             metadata_available = if (is.null(z)) FALSE else !is.null(z$metadata))
+}))
+save_table(loo_loaded_manifest, "loo_loaded_manifest")
+message("LOO objects loaded: ", sum(loo_loaded_manifest$loaded), "/20")
+print(loo_loaded_manifest[, c("group", "model", "loaded", "source")],
+      row.names = FALSE)
+
+# ==============================================================================
+# 10. NUMERICAL CHECKS
+# ==============================================================================
+
+# Diagnostics for every available model and group.
+diagnostic_table <- bind_rows(all_diagnostics)
+sampler_table <- bind_rows(all_sampler)
+diagnostic_overview <- bind_rows(all_overviews)
+save_table(
+  diagnostic_table,
+  "parameter_diagnostics_all_models"
+)
+save_table(
+  sampler_table,
+  "sampler_diagnostics_all_models"
+)
+save_table(diagnostic_overview, "diagnostic_overview")
+save_table(
+  bind_rows(fixed_audit),
+  "instruction_parameter_audit"
 )
 
-cat("\nSAMPLER DIAGNOSTICS\n")
-print(sampler_diagnostics)
 
-############################################################
-# 6. POSTERIOR SUMMARIES
-############################################################
+# ==============================================================================
+# 18. FOUR-MODEL LOO COMPARISON WITHIN EACH GROUP
+# ==============================================================================
 
-posterior_summary <- draws_long %>%
-  group_by(group, parameter, parameter_clean) %>%
+# LOO summaries and comparisons. All comparisons are within group.
+# Available trial metadata are checked across fits. Without metadata, comparison
+# assumes identical saved observation order and is explicitly marked provisional.
+loo_scores <- list()
+pareto_rows <- list()
+loo_comparisons <- list()
+for (key in names(loo_results)) {
+  result <- loo_results[[key]]
+  if (is.null(result)) next
+  tokens <- strsplit(key, "/", fixed = TRUE)[[1]]
+  g <- tokens[1]
+  m <- tokens[2]
+  obj <- result$loo
+  k <- tryCatch(loo::pareto_k_values(obj), error = function(e) {
+    record_issue(g, m, "Pareto diagnostics", conditionMessage(e))
+    NULL
+  })
+  if (is.null(k)) next
+  # Old saved LOO objects may not retain the posterior draw count.
+  # Use Pareto-k 0.7 as a conservative universal screening threshold.
+  threshold <- if (is.finite(result$draws) && result$draws > 10)
+    min(.7, 1 - 1 / log10(result$draws)) else .7
+  overview <- filter(diagnostic_overview, group == g, model == m)
+  reliable <- all(is.finite(k)) && all(k <= threshold) &&
+    nrow(overview) == 1 && isTRUE(overview$diagnostics_passed)
+  loo_scores[[key]] <- data.frame(
+    group = g,
+    model = m,
+    elpd_loo = obj$estimates["elpd_loo","Estimate"],
+    elpd_se = obj$estimates["elpd_loo","SE"],
+    p_loo = obj$estimates["p_loo","Estimate"],
+    looic = obj$estimates["looic","Estimate"],
+    n_observations = length(k),
+    max_pareto_k = max(k),
+    k_threshold = threshold,
+    n_k_bad = sum(!is.finite(k) | k > threshold),
+    n_k_above_1 = sum(k > 1, na.rm = TRUE),
+    metadata_available = !is.null(result$metadata),
+    diagnostics_and_psis_passed = reliable
+  )
+  pareto_rows[[key]] <- data.frame(
+    group = g,
+    model = m,
+    observation = seq_along(k),
+    pareto_k = k,
+    threshold = threshold
+  )
+}
+score_table <- bind_rows(loo_scores)
+save_table(score_table, "loo_scores_and_diagnostics")
+save_table(
+  bind_rows(pareto_rows),
+  "loo_pareto_k_by_observation"
+)
+for (g in names(groups)) {
+  keys <- paste(g, names(model_labels), sep = "/")
+  if (!all(keys %in% names(loo_results)) ||
+      any(vapply(loo_results[keys], is.null, logical(1)))) {
+    if (RUN_LOO) record_issue(
+      g,
+      "all",
+      "comparison",
+      "Four valid LOO objects are required. See per-fit issues."
+    )
+    next
+  }
+  results <- loo_results[keys]
+  n_observations <- vapply(results, function(x) nrow(x$loo$pointwise), integer(1))
+  if (length(unique(n_observations)) != 1L) {
+    record_issue(g, "all", "comparison", "Different observation counts: comparison not possible.")
+    next
+  }
+  metadata_verified <- all(vapply(results, function(x) !is.null(x$metadata), logical(1)))
+  available_metadata <- results[vapply(results, function(x)
+    !is.null(x$metadata), logical(1))]
+  core <- c("subject", "trial", "choice", "samples", "colours", "reliabilities")
+  baseline <- if (length(available_metadata))
+    available_metadata[[1]]$metadata else NULL
+  same <- if (length(available_metadata)) vapply(available_metadata, function(x) {
+    all(core %in% names(x$metadata)) &&
+      isTRUE(all.equal(x$metadata[core], baseline[core],
+                       check.attributes = FALSE))
+  }, logical(1)) else TRUE
+  feedback <- lapply(available_metadata, function(x) x$metadata$feedback)
+  feedback <- feedback[vapply(feedback, function(x) !is.null(x) &&
+                                all(is.finite(x)), logical(1))]
+  same_feedback <- length(feedback) < 2 ||
+    all(vapply(feedback, identical, logical(1), feedback[[1]]))
+  if (!all(same) || !same_feedback) {
+    record_issue(g, "all", "comparison",
+                 "Different participant/trial order, stimuli, choices or feedback. LOO ranking blocked.")
+    next
+  }
+  objects <- setNames(
+    lapply(results, function(x) x$loo),
+    names(model_labels)
+  )
+  cmp <- tryCatch(as.data.frame(loo::loo_compare(objects)),
+                  error = function(e) {
+                    record_issue(g, "all", "loo_compare", conditionMessage(e))
+                    NULL
+                  })
+  if (is.null(cmp)) next
+  cmp$model <- rownames(cmp)
+  cmp$group <- g
+  cmp <- left_join(
+    cmp,
+    filter(score_table, group == g) %>%
+      select(group, model, n_observations, max_pareto_k,
+             n_k_bad, n_k_above_1, diagnostics_and_psis_passed),
+    by = c("group", "model")
+  )
+  source_order_verified <- all(vapply(results, function(x)
+    isTRUE(x$order_verified), logical(1)))
+  cmp$metadata_verified <- metadata_verified
+  cmp$source_order_verified <- source_order_verified
+  cmp$comparison_reliable <- metadata_verified && source_order_verified &&
+    all(cmp$diagnostics_and_psis_passed)
+  if (!source_order_verified || !metadata_verified) {
+    record_issue(g, "all", "LOO verification",
+                 "PROVISIONAL: saved LOO row order could not be independently verified against participant/trial metadata. Verify the original saved LOO generation code before interpreting SEs/rankings.")
+  }
+  # Stacking weights are descriptive and are not model probabilities.
+  weights <- tryCatch(loo::loo_model_weights(objects, method = "stacking"),
+                      error = function(e) {
+                        record_issue(g, "all", "LOO stacking", conditionMessage(e))
+                        NULL
+                      })
+  cmp$stacking_weight <- if (is.null(weights)) NA_real_ else
+    unname(weights[match(cmp$model, names(weights))])
+  cmp$rank <- seq_len(nrow(cmp))
+  loo_comparisons[[g]] <- cmp
+  save_table(cmp, paste0("loo_comparison_", g))
+  p <- ggplot(cmp, aes(x = factor(model, names(model_labels)),
+                       y = elpd_diff)) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    geom_col(fill = unname(group_cols[g]), colour = "black", width = 0.75) +
+    geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                      ymax = elpd_diff + se_diff), width = 0.20) +
+    scale_x_discrete(labels = model_axis) +
+    labs(x = "Model", y = expression(Delta*"ELPD (vs best model)"),
+         title = paste("LOO model comparison -", group_labels[g])) +
+    theme(axis.text.x = element_text(angle = 35, hjust = 1))
+  save_plot_both(p, paste0("loo_comparison_", g), 10, 6)
+  print(cmp[, intersect(c(
+    "model", "elpd_diff", "se_diff", "elpd_loo", "n_k_bad",
+    "comparison_reliable", "stacking_weight"
+  ), names(cmp)), drop = FALSE])
+}
+save_table(
+  bind_rows(loo_comparisons),
+  "loo_comparisons_all_groups"
+)
+
+
+# All four models together, with one panel per group.
+comparison_table <- bind_rows(loo_comparisons)
+if (nrow(comparison_table)) {
+  comparison_table$group <- factor(comparison_table$group, levels = names(groups))
+  p_loo_all <- ggplot(
+    comparison_table,
+    aes(x = factor(model, levels = names(model_labels)),
+        y = elpd_diff, fill = group)
+  ) +
+    geom_hline(yintercept = 0, linetype = "dashed") +
+    geom_col(width = 0.8, colour = "black") +
+    geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                      ymax = elpd_diff + se_diff), width = .18) +
+    facet_wrap(~ group, nrow = 1,
+               labeller = as_labeller(group_labels)) +
+    scale_fill_manual(values = group_cols, guide = "none") +
+    scale_x_discrete(labels = c("Simple", "Learning",
+                                "Two channels", "Instruction")) +
+    labs(x = "Model", y = expression(Delta*"ELPD (vs best model)"),
+         title = "LOO Model Comparison") +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 9),
+          strip.text = element_text(face = "bold", size = 11),
+          panel.grid.major.x = element_blank())
+  save_plot_both(p_loo_all, "loo_comparison_all_models_five_groups", 15, 9)
+} else if (RUN_LOO) {
+  warning("No LOO comparison could be produced. See tables/analysis_issues.csv for the specific failures.")
+}
+
+# ==============================================================================
+# 11. GROUP-LEVEL POSTERIOR DRAWS AND SUMMARIES
+# ==============================================================================
+
+# Main parameter inference uses named generated quantities exactly as saved.
+# For nonlinear transforms mu_alpha etc. are transformed group locations,
+# not arithmetic population means or averages of fitted participant estimates.
+all_models_draws_wide <- bind_rows(all_draws)
+if (!nrow(all_models_draws_wide)) stop("No readable fits. Inspect input files and the messages above.")
+all_models_draws_long <- all_models_draws_wide %>%
+  pivot_longer(
+    any_of(names(parameter_labels)),
+    names_to = "parameter",
+    values_to = "value",
+    values_drop_na = TRUE
+  )
+posterior_summary_all_models <- all_models_draws_long %>%
+  group_by(group, model, parameter) %>%
   summarise(
     mean = mean(value),
     median = median(value),
     sd = sd(value),
-    l95 = unname(quantile(value, 0.025)),
-    u95 = unname(quantile(value, 0.975)),
+    lower = quantile(value, .025),
+    upper = quantile(value, .975),
     .groups = "drop"
   )
-
-writeup_table <- posterior_summary %>%
-  mutate(
-    result = sprintf(
-      "M = %.3f, 95%% CrI [%.3f, %.3f]",
-      mean, l95, u95
-    )
-  ) %>%
-  select(group, parameter_clean, result) %>%
-  pivot_wider(
-    names_from = parameter_clean,
-    values_from = result
-  )
-
-cat("\nGROUP POSTERIOR SUMMARIES\n")
-print(posterior_summary, n = Inf, width = Inf)
-
-cat("\nWRITE-UP TABLE\n")
-print(writeup_table, n = Inf, width = Inf)
-
-############################################################
-# 7. DESCRIPTIVE PROBABILITIES AGAINST BENCHMARKS
-############################################################
-
-reference_stats <- draws_long %>%
-  filter(
-    as.character(parameter) %in% names(reference_values)
-  ) %>%
-  mutate(
-    reference = unname(
-      reference_values[as.character(parameter)]
-    )
-  ) %>%
-  group_by(group, parameter, reference) %>%
-  summarise(
-    probability_above = mean(value > reference),
-    probability_below = mean(value < reference),
-    l95 = unname(quantile(value, 0.025)),
-    u95 = unname(quantile(value, 0.975)),
-    .groups = "drop"
-  )
-
-cat("\nDESCRIPTIVE POSTERIOR PROBABILITIES\n")
-cat(
-  "These are not frequentist p-values or Bayes factors.\n",
-  "Boundary comparisons can be determined by parameter bounds.\n"
+save_table(
+  posterior_summary_all_models,
+  "group_parameter_summaries_all_models"
 )
-
-print(reference_stats, n = Inf, width = Inf)
-
-############################################################
-# 8. BETWEEN-GROUP POSTERIOR DIFFERENCES
-############################################################
-
-# Assumes groups were fitted independently using
-# the same parameter definitions and comparable priors.
-#
-# Randomly pair draws across independent group posteriors.
-# Positive difference means group 1 > group 2.
-#
-# These are marginal 95% credible intervals.
-# They do not provide simultaneous/multiplicity-adjusted coverage.
-
-posterior_contrast <- function(p, group_1, group_2) {
-  
-  x1 <- draws_long %>%
-    filter(
-      as.character(parameter) == p,
-      as.character(group) == group_1
-    ) %>%
-    pull(value)
-  
-  x2 <- draws_long %>%
-    filter(
-      as.character(parameter) == p,
-      as.character(group) == group_2
-    ) %>%
-    pull(value)
-  
-  n <- min(length(x1), length(x2))
-  
-  difference <- x1[sample.int(length(x1), n)] -
-    x2[sample.int(length(x2), n)]
-  
-  lower <- unname(quantile(difference, 0.025))
-  upper <- unname(quantile(difference, 0.975))
-  
-  tibble(
-    parameter = p,
-    group_1 = group_1,
-    group_2 = group_2,
-    mean_difference = mean(difference),
-    median_difference = median(difference),
-    l95 = lower,
-    u95 = upper,
-    probability_group1_greater = mean(difference > 0),
-    probability_group1_lower = mean(difference < 0),
-    interval_excludes_zero = lower > 0 | upper < 0
+draws_long <- filter(
+  all_models_draws_long,
+  model == ANALYSIS_MODEL
+)
+if (!all(names(groups) %in% draws_long$group)) {
+  stop(
+    "Main-model analysis requires all five readable groups. See tables/analysis_issues.csv. ",
+    "Per-fit LOO results already computed are retained in loo_cache."
   )
 }
-
-set.seed(SEED)
-
-posterior_pairwise <- map_dfr(
-  parameter_names,
-  function(p) {
-    
-    eligible <- group_levels[
-      vapply(
-        group_levels,
-        function(g) p %in% parameters_for_group(g),
-        logical(1)
-      )
-    ]
-    
-    # Delta has only one eligible group.
-    if (length(eligible) < 2L) {
-      return(tibble())
-    }
-    
-    pairs <- combn(
-      eligible,
-      2,
-      simplify = FALSE
-    )
-    
-    map_dfr(
-      pairs,
-      function(pair) {
-        posterior_contrast(p, pair[1], pair[2])
-      }
-    )
-  }
+draws_long$group <- factor(draws_long$group, names(groups))
+draws_long$parameter <- factor(
+  draws_long$parameter,
+  model_parameters[[ANALYSIS_MODEL]]
 )
-
-cat("\nALL BETWEEN-GROUP POSTERIOR DIFFERENCES\n")
-print(posterior_pairwise, n = Inf, width = Inf)
-
-cat("\nDIFFERENCES WITH 95% CrI EXCLUDING ZERO\n")
-print(
-  filter(posterior_pairwise, interval_excludes_zero),
-  n = Inf,
-  width = Inf
+posterior_summary <- filter(
+  posterior_summary_all_models,
+  model == ANALYSIS_MODEL
 )
-
-############################################################
-# 9. PLOT STYLE
-############################################################
-
-plot_theme <- theme_bw(base_size = 12) +
-  theme(
-    panel.grid.minor = element_blank(),
-    strip.text = element_text(face = "bold"),
-    plot.title = element_text(face = "bold"),
-    legend.position = "bottom",
-    legend.title = element_blank()
+posterior_summary$group <- factor(posterior_summary$group, names(groups))
+reference_df <- data.frame(
+  parameter = model_parameters[[ANALYSIS_MODEL]],
+  reference = unname(reference_values[model_parameters[[ANALYSIS_MODEL]]])
+)
+posterior_summary <- left_join(
+  posterior_summary,
+  reference_df,
+  by = "parameter"
+)
+save_table(
+  posterior_summary,
+  "main_model_parameter_summary"
+)
+writeup <- posterior_summary %>%
+  mutate(result = sprintf("%.3f [%.3f, %.3f]", mean, lower, upper)) %>%
+  select(group, parameter, result) %>%
+  pivot_wider(
+    names_from = parameter,
+    values_from = result
   )
+save_table(writeup, "main_model_writeup_mean_95CrI")
 
-reference_lines <- tibble(
-  parameter_clean = factor(
-    unname(parameter_labels[names(reference_values)]),
-    levels = unname(parameter_labels)
-  ),
-  reference = unname(reference_values)
-)
+# ==============================================================================
+# 12. PARAMETER POSTERIOR FIGURES
+# ==============================================================================
 
-############################################################
-# 10. POSTERIOR DISTRIBUTIONS
-############################################################
-
-p_distributions <- ggplot(
+p <- ggplot(
   draws_long,
-  aes(value, fill = group, colour = group)
+  aes(
+    value,
+    fill = group,
+    colour = group
+  )
 ) +
   geom_histogram(
     aes(y = after_stat(density)),
     bins = 60,
     position = "identity",
-    alpha = 0.30,
-    linewidth = 0.20
+    alpha = .42
   ) +
-  facet_wrap(
-    ~parameter_clean,
-    scales = "free",
-    ncol = 4,
-    labeller = label_parsed
-  ) +
-  scale_fill_manual(values = group_cols) +
-  scale_colour_manual(values = group_cols) +
-  labs(
-    title = "Learning + two channels + instruction",
-    subtitle = "Group-level posterior distributions; no eta",
-    x = "Parameter value",
-    y = "Density"
-  ) +
-  plot_theme
-
-############################################################
-# 11. ALPHA, BETA, ALPHA0 AND BETA0
-############################################################
-
-evidence_prior_parameters <- c(
-  "mu_alpha", "mu_beta", "mu_alpha0", "mu_beta0"
-)
-
-p_alpha_beta <- ggplot(
-  filter(
-    draws_long,
-    as.character(parameter) %in% evidence_prior_parameters
-  ),
-  aes(value, fill = group, colour = group)
-) +
-  geom_density(alpha = 0.15, linewidth = 0.8) +
   geom_vline(
-    data = filter(
-      reference_lines,
-      as.character(parameter_clean) %in%
-        unname(parameter_labels[evidence_prior_parameters])
-    ),
+    data = reference_df,
     aes(xintercept = reference),
     inherit.aes = FALSE,
-    linetype = "dashed"
+    linetype = 2
   ) +
   facet_wrap(
-    ~parameter_clean,
+    ~parameter,
     scales = "free",
-    ncol = 2,
-    labeller = label_parsed
+    nrow = 1,
+    labeller = labeller(parameter = as_labeller(parameter_labels, label_parsed))
   ) +
-  scale_fill_manual(values = group_cols) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  labs(
+    x = "Transformed group location",
+    y = "Posterior density",
+    colour = NULL,
+    fill = NULL,
+    title = unname(model_labels[ANALYSIS_MODEL])
+  )
+save_plot_both(p, "main_parameter_posteriors", 16, 5)
+p <- ggplot(
+  posterior_summary,
+  aes(
+    group,
+    mean,
+    colour = group
+  )
+) +
+  geom_hline(
+    aes(yintercept = reference),
+    linetype = 2,
+    colour = "grey60"
+  ) +
+  geom_linerange(
+    aes(
+      ymin = lower,
+      ymax = upper
+    ),
+    linewidth = .8
+  ) +
+  geom_point(size = 2.5) +
+  facet_wrap(
+    ~parameter,
+    scales = "free_y",
+    ncol = 3,
+    labeller = labeller(parameter = as_labeller(parameter_labels, label_parsed))
+  ) +
   scale_colour_manual(values = group_cols) +
   labs(
-    title = "Evidence and prior transformation parameters",
-    x = "Posterior value",
-    y = "Density"
+    x = NULL,
+    y = "Posterior mean and 95% CrI",
+    title = "Group parameter estimates"
   ) +
-  plot_theme
+  theme(legend.position = "none")
+save_plot_both(p, "main_parameter_intervals", 11, 7)
 
-############################################################
-# 12. POSTERIOR BOXPLOTS
-############################################################
+# ==============================================================================
+# 13. POSTERIOR BOXPLOTS
+# ==============================================================================
 
-# These boxes summarise posterior draws of group parameters.
-# They do not represent the distribution of participants.
+# Each box summarises posterior draws of a group parameter.
+# Box = median and interquartile range; whiskers = 1.5 x IQR.
+# The interval figure above separately shows 95% credible intervals.
 
 p_boxplots <- ggplot(
   draws_long,
-  aes(group, value, fill = group)
+  aes(
+    x = group,
+    y = value,
+    fill = group
+  )
 ) +
-  geom_boxplot(
-    width = 0.6,
-    outlier.shape = NA,
-    linewidth = 0.35
-  ) +
   geom_hline(
-    data = reference_lines,
+    data = reference_df,
     aes(yintercept = reference),
-    inherit.aes = FALSE,
-    linetype = "dashed",
-    colour = "grey35"
+    colour = "grey60",
+    linetype = "dashed"
+  ) +
+  geom_boxplot(
+    width = 0.65,
+    outlier.shape = NA,
+    alpha = 0.8
   ) +
   facet_wrap(
-    ~parameter_clean,
-    scales = "free",
-    ncol = 2,
-    labeller = label_parsed
-  ) +
-  scale_fill_manual(values = group_cols, guide = "none") +
-  scale_x_discrete(labels = group_axis_labels) +
-  labs(
-    title = "Group-level posterior boxplots",
-    subtitle = "Boxes show posterior uncertainty, not participant variability",
-    x = NULL,
-    y = "Posterior value"
-  ) +
-  plot_theme +
-  theme(
-    axis.text.x = element_text(size = 8),
-    legend.position = "none"
-  )
-
-############################################################
-# 13. EVIDENCE AND PRIOR TRANSFORMATION CURVES
-############################################################
-
-# Evidence channel:
-#   plogis(alpha * qlogis(reliability) + beta)
-#
-# Prior channel:
-#   plogis(alpha0 * qlogis(prior) + beta0)
-#
-# These are channel transformations, not the full
-# six-sample decision prediction or learning trajectory.
-
-summarise_values <- function(values) {
-  tibble(
-    mean = mean(values),
-    l95 = unname(quantile(values, 0.025)),
-    u95 = unname(quantile(values, 0.975))
-  )
-}
-
-channel_curve <- function(d, x_vals, alpha_name, beta_name) {
-  
-  map_dfr(x_vals, function(x) {
-    
-    p <- pmin(pmax(x / 100, 1e-6), 1 - 1e-6)
-    
-    values <- 100 * plogis(
-      d[[alpha_name]] * qlogis(p) + d[[beta_name]]
+    ~parameter,
+    scales = "free_y",
+    ncol = 3,
+    labeller = labeller(
+      parameter = as_labeller(parameter_labels, label_parsed)
     )
-    
-    summarise_values(values) %>%
-      mutate(x = x, .before = 1)
-  })
-}
+  ) +
+  scale_fill_manual(values = group_cols) +
+  labs(
+    x = NULL,
+    y = "Transformed group parameter",
+    title = "Posterior parameter boxplots",
+    subtitle = "Boxes show posterior uncertainty in group parameters"
+  ) +
+  theme(legend.position = "none")
 
-curve_data <- map_dfr(
-  group_levels,
-  function(g) {
-    
-    d <- filter(draws_wide, as.character(group) == g)
-    
-    bind_rows(
-      channel_curve(
-        d, seq(0, 100, by = 0.5),
-        "mu_alpha", "mu_beta"
-      ) %>%
-        mutate(channel = "Evidence reliability"),
-      
-      channel_curve(
-        d, seq(0, 100, by = 0.5),
-        "mu_alpha0", "mu_beta0"
-      ) %>%
-        mutate(channel = "Prior belief")
-    ) %>%
-      mutate(group = g)
-  }
-) %>%
-  mutate(group = factor(group, levels = group_levels))
-
-reliability_dots <- map_dfr(
-  group_levels,
-  function(g) {
-    
-    d <- filter(draws_wide, as.character(group) == g)
-    
-    channel_curve(
-      d, c(50, 55, 65),
-      "mu_alpha", "mu_beta"
-    ) %>%
-      mutate(
-        group = g,
-        channel = "Evidence reliability"
-      )
-  }
+save_plot_both(
+  p_boxplots,
+  "main_parameter_boxplots",
+  11,
+  7
 )
 
-p_transformations <- ggplot(
-  curve_data,
-  aes(x, mean, colour = group, fill = group)
-) +
-  geom_abline(
-    slope = 1,
-    intercept = 0,
-    linetype = "dashed",
-    colour = "grey40"
-  ) +
-  geom_ribbon(
-    aes(ymin = l95, ymax = u95),
-    alpha = 0.10,
-    colour = NA
-  ) +
-  geom_line(linewidth = 0.9) +
-  geom_point(
-    data = reliability_dots,
-    size = 2
-  ) +
-  facet_wrap(~channel, nrow = 1) +
-  scale_colour_manual(values = group_cols) +
-  scale_fill_manual(values = group_cols) +
-  coord_cartesian(
-    xlim = c(0, 100),
-    ylim = c(0, 100)
-  ) +
-  labs(
-    title = "Evidence and prior transformations",
-    subtitle = "Posterior mean curves with pointwise 95% credible intervals",
-    x = "Input probability (%)",
-    y = "Transformed probability (%)"
-  ) +
-  plot_theme
+# ==============================================================================
+# 14. LAMBDA POSTERIOR DISTRIBUTIONS
+# ==============================================================================
 
-############################################################
-# 14. SEQUENTIAL-POSITION WEIGHTS
-############################################################
+lambda_draws <- draws_long %>%
+  filter(parameter == "mu_lambda")
 
-position_weights <- map_dfr(
-  group_levels,
-  function(g) {
-    
-    d <- filter(draws_wide, as.character(group) == g)
-    
-    map_dfr(1:6, function(position) {
-      
-      values <- exp(d$mu_lambda * (position - 6))
-      
-      summarise_values(values) %>%
-        mutate(position = position, .before = 1)
-    }) %>%
-      mutate(group = g)
-  }
-) %>%
-  mutate(group = factor(group, levels = group_levels))
-
-p_position_weights <- ggplot(
-  position_weights,
-  aes(position, mean, colour = group, fill = group)
-) +
-  geom_hline(
-    yintercept = 1,
-    linetype = "dashed",
-    colour = "grey40"
-  ) +
-  geom_ribbon(
-    aes(ymin = l95, ymax = u95),
-    alpha = 0.10,
-    colour = NA
-  ) +
-  geom_line(linewidth = 0.9) +
-  geom_point(size = 2) +
-  scale_x_continuous(breaks = 1:6) +
-  scale_colour_manual(values = group_cols) +
-  scale_fill_manual(values = group_cols) +
-  labs(
-    title = "Sequential evidence weights",
-    subtitle = "Weight relative to the sixth sample",
-    x = "Sample position",
-    y = "Relative weight"
-  ) +
-  plot_theme
-
-############################################################
-# 15. BETWEEN-GROUP DIFFERENCE PLOT
-############################################################
-
-contrast_plot_data <- posterior_pairwise %>%
-  mutate(
-    comparison = paste(group_1, "-", group_2),
-    parameter_clean = factor(
-      unname(parameter_labels[parameter]),
-      levels = unname(parameter_labels)
-    )
-  )
-
-p_contrasts <- ggplot(
-  contrast_plot_data,
+p_lambda <- ggplot(
+  lambda_draws,
   aes(
-    x = mean_difference,
-    y = comparison
+    x = value,
+    fill = group,
+    colour = group
   )
 ) +
+  geom_density(
+    alpha = 0.20,
+    linewidth = 0.8,
+    trim = TRUE
+  ) +
   geom_vline(
     xintercept = 0,
     linetype = "dashed",
     colour = "grey40"
   ) +
-  geom_segment(
-    aes(
-      x = l95,
-      xend = u95,
-      yend = comparison
-    ),
-    linewidth = 0.6
+  scale_fill_manual(
+    values = group_cols,
+    labels = group_labels
   ) +
-  geom_point(size = 1.8) +
-  facet_wrap(
-    ~parameter_clean,
-    scales = "free",
-    ncol = 2,
-    labeller = label_parsed
+  scale_colour_manual(
+    values = group_cols,
+    labels = group_labels
   ) +
   labs(
-    title = "Between-group posterior differences",
-    subtitle = "Group 1 minus group 2; marginal 95% credible intervals",
-    x = "Parameter difference",
-    y = NULL
-  ) +
-  plot_theme +
-  theme(axis.text.y = element_text(size = 7))
+    x = expression(lambda),
+    y = "Posterior density",
+    fill = NULL,
+    colour = NULL,
+    title = "Recency parameter distributions"
+  )
 
-############################################################
-# 16. SHOW ALL FIGURES — SAVE NOTHING
-############################################################
-
-print(p_distributions)
-print(p_alpha_beta)
-print(p_boxplots)
-print(p_transformations)
-print(p_position_weights)
-print(p_contrasts)
-
-cat(
-  "\nFinished. No files were saved and no LOO was run.\n",
-  "Use the arrows in RStudio's Plots pane to browse figures.\n",
-  "Or display one again, for example:\n",
-  "print(p_transformations)\n"
+save_plot_both(
+  p_lambda,
+  "main_lambda_distribution",
+  10,
+  6
 )
+
+# ==============================================================================
+# 15. DESCRIPTIVE REFERENCE-VALUE PROBABILITIES
+# ==============================================================================
+
+# Descriptive reference probabilities, with explicit boundary cautions in the notes.
+reference_stats <- draws_long %>%
+  mutate(reference = unname(reference_values[as.character(parameter)])) %>%
+  group_by(group, parameter, reference) %>%
+  summarise(
+    probability_above = mean(value > reference),
+    probability_below = mean(value < reference),
+    .groups = "drop"
+  )
+save_table(
+  reference_stats,
+  "main_reference_probabilities_descriptive"
+)
+
+# ==============================================================================
+# 16. BETWEEN-GROUP POSTERIOR DIFFERENCES
+# ==============================================================================
+
+# Independent posterior differences. Preserve within-group parameter dependence in
+# curves below. Group contrasts use independent random permutations, not t-tests on draws.
+contrasts <- list()
+for (par in model_parameters[[ANALYSIS_MODEL]]) {
+  eligible <- names(groups)[names(groups) %in% as.character(draws_long$group)]
+  if (length(eligible) < 2) next
+  for (pair in combn(eligible, 2, simplify = FALSE)) {
+    x <- draws_long$value[draws_long$group == pair[1] & draws_long$parameter == par]
+    y <- draws_long$value[draws_long$group == pair[2] & draws_long$parameter == par]
+    n <- min(length(x), length(y))
+    difference <- x[sample.int(length(x), n)] - y[sample.int(length(y), n)]
+    out <- cbind(
+      data.frame(
+        parameter = par,
+        group1 = pair[1],
+        group2 = pair[2]
+      ),
+      summary_values(difference)
+    )
+    out$probability_group1_greater <- mean(difference > 0)
+    out$probability_direction <- max(mean(difference > 0), mean(difference < 0))
+    out$CrI_excludes_zero <- out$lower > 0 | out$upper < 0
+    contrasts[[length(contrasts) + 1L]] <- out
+  }
+}
+posterior_pairwise <- bind_rows(contrasts)
+save_table(
+  posterior_pairwise,
+  "main_all_pairwise_group_contrasts"
+)
+if (nrow(posterior_pairwise)) {
+  posterior_pairwise$comparison <- paste(
+    posterior_pairwise$group1,
+    "-",
+    posterior_pairwise$group2
+  )
+  p <- ggplot(
+    posterior_pairwise,
+    aes(
+      mean,
+      comparison,
+      colour = CrI_excludes_zero
+    )
+  ) +
+    geom_vline(xintercept = 0, linetype = 2) +
+    geom_segment(aes(
+      x = lower,
+      xend = upper,
+      yend = comparison
+    )) +
+    geom_point() +
+    facet_wrap(
+      ~parameter,
+      scales = "free_x",
+      ncol = 3
+    ) +
+    scale_colour_manual(values = c("FALSE" = "grey45", "TRUE" = "#2166AC")) +
+    labs(
+      x = "Group 1 minus group 2, posterior mean and 95% CrI",
+      y = NULL,
+      colour = "Interval excludes zero",
+      title = "Between-group differences",
+      subtitle = "Marginal intervals; exploratory comparisons without simultaneous coverage"
+    )
+  save_plot_both(p, "main_pairwise_contrasts", 13, 9)
+}
+
+# ==============================================================================
+# 16B. READABLE POSTERIOR STATISTICS FOR ALL FIVE GROUPS
+# ==============================================================================
+
+# Group means, medians, 95% CrIs, posterior probability relative to reference,
+# and pairwise contrasts. These are posterior probabilities, NOT p-values.
+reference_stats_all <- posterior_summary %>%
+  left_join(reference_stats %>%
+              mutate(group = as.character(group), parameter = as.character(parameter)) %>%
+              select(group, parameter, probability_above, probability_below),
+            by = c("group", "parameter")) %>%
+  mutate(
+    group = as.character(group),
+    formatted_estimate = sprintf("%.3f [%.3f, %.3f]", mean, lower, upper),
+    interval_excludes_reference = lower > reference | upper < reference
+  ) %>%
+  arrange(parameter, group)
+save_table(reference_stats_all, "main_parameter_statistics_full")
+
+pairwise_writeup <- posterior_pairwise %>%
+  mutate(
+    contrast = paste0(group1, " - ", group2),
+    formatted_difference = sprintf("%.3f [%.3f, %.3f]", mean, lower, upper),
+    posterior_probability_difference_positive = probability_group1_greater
+  ) %>%
+  arrange(parameter, group1, group2)
+save_table(pairwise_writeup, "main_pairwise_statistics_full")
+
+cat("\n==== GROUP PARAMETER STATISTICS (mean [95% CrI]) ====\n")
+print(writeup, row.names = FALSE)
+cat("\n==== PAIRWISE CONTRAST STATISTICS ====\n")
+print(pairwise_writeup[, c("parameter", "contrast", "formatted_difference",
+                           "posterior_probability_difference_positive", "CrI_excludes_zero")],
+      row.names = FALSE)
+
+# ==============================================================================
+# 17. RELIABILITY, PRIOR AND TEMPORAL-WEIGHT CURVES
+# ==============================================================================
+
+draws_wide <- filter(
+  all_models_draws_wide,
+  model == ANALYSIS_MODEL
+)
+
+curves <- list()
+for (g in unique(draws_wide$group)) {
+  d <- filter(draws_wide, group == g)
+  definitions <- list(
+    reliability = list(
+      x = sort(unique(c(seq(0, 100, by = .2), 50, 55, 65))),
+      fun = function(x) {
+        # Model equation: alpha * logit(stated probability) + beta.
+        # The inverse-logit converts back to subjective probability.
+        # Values outside 50-65% are mathematical extrapolations; the
+        # experiment presented only 50%, 55% and 65% reliability.
+        p <- pmin(pmax(x / 100, 1e-12), 1 - 1e-12)
+        y <- 100 * plogis(d$mu_alpha * qlogis(p) + d$mu_beta)
+        if (x == 0) y[] <- 0
+        if (x == 100) y[] <- 100
+        y
+      }
+    ),
+    recency = list(
+      x = 1:6,
+      fun = function(x) exp(d$mu_lambda * (x - 6))
+    )
+  )
+  if (all(c("mu_alpha0", "mu_beta0") %in% model_parameters[[ANALYSIS_MODEL]])) {
+    definitions$prior <- list(
+      x = seq(.01, .99, length.out = 99),
+      fun = function(x) plogis(d$mu_alpha0 * qlogis(x) + d$mu_beta0)
+    )
+  }
+  for (kind in names(definitions)) {
+    spec <- definitions[[kind]]
+    curves[[paste(g,kind)]] <- bind_rows(lapply(
+      spec$x,
+      function(x) {
+        cbind(
+          data.frame(
+            group = g,
+            kind = kind,
+            x = x
+          ),
+          summary_values(spec$fun(x))
+        )
+      }
+    ))
+  }
+}
+curve_table <- bind_rows(curves)
+save_table(curve_table, "main_transformation_curves")
+curve_titles <- c(
+  reliability = "Reliability distortion",
+  recency = "Six-sample temporal weights",
+  prior = "Isolated prior-channel transformation"
+)
+curve_x <- c(
+  reliability = "Objective probability (%)",
+  recency = "Sample position",
+  prior = "Learned P(Blue), V_B"
+)
+curve_y <- c(
+  reliability = "Subjective probability (%)",
+  recency = "Weight relative to sample 6",
+  prior = "Inverse-logit transformed prior contribution"
+)
+for (kind in unique(curve_table$kind)) {
+  plot_data <- filter(curve_table, .data$kind == .env$kind)
+  p <- ggplot(
+    plot_data,
+    aes(
+      x,
+      mean,
+      colour = group,
+      fill = group
+    )
+  ) +
+    geom_ribbon(
+      aes(
+        ymin = lower,
+        ymax = upper
+      ),
+      alpha = .12,
+      colour = NA
+    ) +
+    geom_line(linewidth = .8) +
+    scale_colour_manual(values = group_cols, labels = group_labels) +
+    scale_fill_manual(values = group_cols, labels = group_labels) +
+    labs(
+      x = curve_x[kind],
+      y = curve_y[kind],
+      colour = NULL,
+      fill = NULL,
+      title = curve_titles[kind],
+      subtitle = "Posterior mean and pointwise 95% credible intervals"
+    )
+  if (kind %in% c("reliability", "prior")) p <- p +
+    geom_abline(slope = 1, intercept = 0, linetype = 2)
+  if (kind == "reliability") {
+    # Full probability distortion curve, as in the original alpha/beta plot:
+    # the diagonal is the optimal identity; centre is an uninformative cue.
+    # Experimental adviser reliability values were 50%, 55% and 65%.
+    dots <- filter(plot_data, x %in% c(50, 55, 65))
+    p <- p +
+      geom_vline(xintercept = 50, colour = "grey75", linetype = 3) +
+      geom_hline(yintercept = 50, colour = "grey75", linetype = 3) +
+      geom_errorbar(data = dots,
+                    aes(ymin = lower, ymax = upper),
+                    width = .5, linewidth = .6, show.legend = FALSE) +
+      geom_point(data = dots, size = 2.6, show.legend = FALSE) +
+      scale_x_continuous(limits = c(0, 100),
+                         breaks = c(0, 25, 50, 55, 65, 75, 100),
+                         expand = expansion(mult = 0)) +
+      scale_y_continuous(limits = c(0, 100),
+                         breaks = seq(0, 100, 25),
+                         expand = expansion(mult = 0)) +
+      coord_fixed(ratio = 1) +
+      labs(subtitle = paste(
+        "Dashed diagonal = no distortion; markers = 50%, 55%, 65% reliabilities",
+        "(mean and pointwise 95% CrI)")) +
+      theme(axis.title = element_text(size = 13, face = "bold"))
+    save_table(dots, "distorted_reliability_50_55_65")
+  }
+  
+  if (kind == "recency") p <- p +
+    geom_point() +
+    scale_x_continuous(breaks = 1:6)
+  save_plot_both(p, paste0("main_", kind), 10, 6)
+}
+
+# ==============================================================================
+# 19. SAVE ANALYSIS NOTES AND SESSION INFORMATION
+# ==============================================================================
+
+save_table(if (length(issues)) bind_rows(issues) else
+  data.frame(group = character(), model = character(),
+             stage = character(), message = character()),
+  "analysis_issues")
+notes <- c(
+  "Interpretation and verification",
+  "Group labels: IU implicit unaware; IA implicit aware; EU explicit undirected; ET explicit true; ED explicit deceptive.",
+  "Group inference uses the named mu_* outputs. No mu_pr index or transformation is guessed.",
+  "Nonlinear transformed group locations are not arithmetic population means.",
+  "rho=0.90 is fixed in the supplied model; it has no posterior uncertainty. Delta and eta are absent.",
+  "Audit any instruction-parameter warning against the exact Stan source used for that fit.",
+  "Pairwise group contrasts assume independent fits with comparable parameter definitions and priors.",
+  "95% intervals are equal-tailed and marginal. The 10 pairwise comparisons per parameter are exploratory.",
+  "Posterior direction probabilities are not p-values or Bayes factors.",
+  "lambda>0 can be imposed by the parameter bounds. Its interval excluding 0 is not a test of recency versus no recency.",
+  "Likewise delta<1 can be imposed by the (0,1) parameterization. Check original Stan files for bounds across groups/models.",
+  "Curves transform paired posterior draws before taking summaries. They describe transformed group locations.",
+  "Reliability and prior curves describe isolated channel transformations, not the complete choice function.",
+  "Reliability distortion is plotted over full 0-100% probability range as 100 * logistic(mu_alpha * logit(p) + mu_beta); only 50/55/65% were presented experimentally.",
+  "Instruction power at trial t is delta^(t-1).",
+  "No frequentist tests treat posterior draws as independent participants.",
+  "Convergence screening includes available group, hierarchical and participant parameters, excluding constant columns.",
+  "Missing sampler diagnostics require checking the original CSV files; a low Rhat alone is insufficient.",
+  "LOO uses the chain-aware relative efficiency of likelihoods. No automatic moment matching is attempted.",
+  "High Pareto k requires suitable refits, moment matching with a working model, or a different CV scheme before firm ranking.",
+  "LOO estimates conditional held-out trial-choice prediction for these participants given the observed evidence/feedback.",
+  "It does not measure prediction for new participants or future unseen sequences. Absolute ELPD is not compared across groups.",
+  "Standard loo_compare SEs use observation-level contributions; within-participant dependence may affect their interpretation.",
+  "Available participant IDs, trial order, choices and sample sequences are checked before comparison; known mismatches block comparison.",
+  "Original trial IDs are not generally saved; matching uses participant ID, within-participant ordinal and full observed samples.",
+  "If metadata is absent, equal-length comparisons are provisional and assume the same trials in the same saved order; this is not verified by equal lengths.",
+  "Saved LOO objects are screened for observation count and available metadata. Without confirmed pointwise order, their comparisons are labelled provisional.",
+  "Recomputed LOO caches are tied to each input fit's MD5 fingerprint.",
+  "Results are conditional on the fitted files actually containing the model specification indicated by their filenames."
+)
+writeLines(
+  notes,
+  file.path(output_dir, "analysis_notes.txt")
+)
+capture.output(
+  sessionInfo(),
+  file = file.path(output_dir, "sessionInfo.txt")
+)
+cat(
+  "\nAnalysis outputs: ",
+  output_dir,
+  "\n",
+  sep = ""
+)
+print(writeup)
+if (length(issues)) cat("\nReview tables/analysis_issues.csv before interpreting the results.\n")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ============================================================================
+# PAPER-READY STANDALONE MODELLING FIGURES
+# Figure 4: LOO model comparison (four models, five groups)
+# Figure 5A and 5B: independent reliability/recency plots
+# Figure 6A, 6B and 6C: independent delta/alpha0/beta0 boxplots
+# Supplements: close-up LOO, prior transformation, parameter estimates, contrasts
+#
+# Uses the SAME fitted model and parameter definitions as the original analysis.
+# Does not refit Stan models or recompute the 20 LOO analyses.
+# ============================================================================
+
+# 1. PATHS AND PACKAGES ------------------------------------------------------
+project_dir <- path.expand("~/Documents/GitHub/reliable_info_bias")
+fits_dir <- file.path(project_dir, "stan/results/fits/exp11_unaware")
+loo_dir <- file.path(project_dir, "stan/results/loo/exp11_unaware")
+analysis_dir <- file.path(project_dir, "stan/results/four_model_analysis")
+table_dir <- file.path(analysis_dir, "tables")
+figure_dir <- file.path(analysis_dir, "paper_figures", "standalone")
+dir.create(figure_dir, recursive = TRUE, showWarnings = FALSE)
+
+required <- c("ggplot2", "cmdstanr", "loo")
+missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing)) {
+  stop("Missing required R packages: ", paste(missing, collapse = ", "))
+}
+suppressPackageStartupMessages({
+  library(ggplot2)
+  library(cmdstanr)
+  library(loo)
+})
+
+# Set FALSE to recreate figures from the saved group-draw cache on later runs.
+REBUILD_DRAW_CACHE <- FALSE
+EXPORT_TIFF <- TRUE
+
+# 2. EXACT MODEL AND GROUP NAMES ---------------------------------------------
+group_files <- c(
+  IU = "unaware_exp11",
+  IA = "aware_exp11",
+  EU = "aware_exp12",
+  ET = "truthful_exp13",
+  ED = "deceptive_exp13"
+)
+group_labels <- c(
+  IU = "Implicit Unaware",
+  IA = "Implicit Aware",
+  EU = "Explicit Undirected",
+  ET = "Explicit True",
+  ED = "Explicit Deceptive"
+)
+# Retain the colour coding used in the original analysis.
+group_cols <- c(
+  IU = "#F4A3A3",
+  IA = "#8FD694",
+  EU = "#E69F00",
+  ET = "#1B7837",
+  ED = "#8B0000"
+)
+model_names <- c("simple", "learning", "learning_2channels",
+                 "learning_2channel_instr")
+model_labels <- c(
+  simple = "Simple",
+  learning = "Learning",
+  learning_2channels = "Learning +\nprior weighting",
+  learning_2channel_instr = "Learning + prior\nweighting + instruction"
+)
+# Fit filenames use learning_2channels; SAVED LOO filenames use 2channels.
+loo_prefix <- c(
+  simple = "simple",
+  learning = "learning",
+  learning_2channels = "2channels",
+  learning_2channel_instr = "learning_2channel_instr"
+)
+main_prefix <- "learning_2channel_instr"
+parameters <- c("mu_alpha", "mu_beta", "mu_lambda", "mu_delta",
+                "mu_alpha0", "mu_beta0")
+reference_values <- c(mu_alpha=1, mu_beta=0, mu_lambda=0,
+                      mu_delta=1, mu_alpha0=1, mu_beta0=0)
+
+# 3. CONSISTENT PUBLICATION GRAPHICS ----------------------------------------
+publication_theme <- function(base_size = 13.5) {
+  theme_classic(base_size = base_size, base_family = "sans") +
+    theme(
+      plot.title = element_text(face = "bold", size = rel(1.08)),
+      plot.tag = element_text(face = "bold", size = rel(1.22)),
+      plot.margin = margin(8, 10, 8, 8),
+      axis.title = element_text(size = rel(1.02), colour = "#101010"),
+      axis.text = element_text(size = rel(0.95), colour = "#202020"),
+      strip.background = element_blank(),
+      strip.text = element_text(face = "bold", size = rel(1.00)),
+      panel.spacing = grid::unit(.22, "in"),
+      legend.title = element_blank(),
+      legend.position = "none"
+    )
+}
+
+save_fig <- function(plot, name, width, height) {
+  base <- file.path(figure_dir, name)
+  ggplot2::ggsave(paste0(base, ".pdf"), plot = plot,
+                  width = width, height = height, units = "in", bg = "white")
+  ggplot2::ggsave(paste0(base, ".png"), plot = plot,
+                  width = width, height = height, units = "in", dpi = 400,
+                  bg = "white")
+  if (EXPORT_TIFF) {
+    tryCatch(
+      ggplot2::ggsave(paste0(base, ".tiff"), plot = plot,
+                      width = width, height = height, units = "in", dpi = 600,
+                      compression = "lzw", bg = "white"),
+      error = function(e) message("TIFF unavailable for ", name, ": ",
+                                  conditionMessage(e),
+                                  "; PDF and PNG were saved.")
+    )
+  }
+  message("Saved: ", name, " (.pdf, .png",
+          if (EXPORT_TIFF) ", .tiff if supported" else "", ")")
+}
+
+# 4. FIGURE 4: LOO COMPARISON ------------------------------------------------
+# Prefer the CSV created by the user's already-completed four-model analysis.
+# If unavailable or incomplete, read the 20 small SAVED LOO objects, not the fits.
+comparison_csv <- file.path(table_dir, "loo_comparisons_all_groups.csv")
+comparison <- NULL
+if (file.exists(comparison_csv)) {
+  x <- tryCatch(read.csv(comparison_csv, stringsAsFactors = FALSE),
+                error = function(e) NULL)
+  needed <- c("group", "model", "elpd_diff", "se_diff")
+  expected <- as.vector(outer(names(group_files), model_names, paste, sep="/"))
+  if (!is.null(x) && all(needed %in% names(x)) &&
+      nrow(x) == 20L &&
+      setequal(paste(x$group, x$model, sep="/"), expected) &&
+      all(is.finite(x$elpd_diff)) && all(is.finite(x$se_diff))) {
+    comparison <- x
+    message("Using the complete, previously computed LOO comparison CSV.")
+  }
+}
+
+find_loo_objects <- function(x, depth = 0L) {
+  if (inherits(x, "loo")) return(list(x))
+  if (!is.list(x) || depth >= 5L) return(list())
+  unlist(lapply(x, find_loo_objects, depth = depth + 1L), recursive = FALSE)
+}
+
+read_loo_rdata <- function(path) {
+  if (!file.exists(path)) stop("Saved LOO file not found: ", path)
+  env <- new.env(parent = globalenv())
+  nms <- load(path, envir = env)
+  objects <- find_loo_objects(mget(nms, envir = env, inherits = FALSE))
+  if (length(objects) != 1L) {
+    stop("Expected one LOO object in ", basename(path),
+         "; found ", length(objects))
+  }
+  objects[[1L]]
+}
+
+if (is.null(comparison)) {
+  message("No complete comparison CSV; reading the 20 saved LOO files.")
+  chunks <- list()
+  for (g in names(group_files)) {
+    objs <- lapply(model_names, function(m) {
+      name <- paste0(loo_prefix[[m]], "_", group_files[[g]], ".rdata")
+      read_loo_rdata(file.path(loo_dir, name))
+    })
+    names(objs) <- model_names
+    counts <- vapply(objs, function(x) nrow(x$pointwise), integer(1))
+    if (length(unique(counts)) != 1L) {
+      stop("LOO observation count mismatch in group ", g)
+    }
+    cmp <- as.data.frame(loo::loo_compare(objs))
+    cmp$model <- rownames(cmp)
+    cmp$group <- g
+    chunks[[g]] <- cmp
+  }
+  comparison <- do.call(rbind, chunks)
+  write.csv(comparison, file.path(figure_dir, "figure4_loo_data.csv"),
+            row.names = FALSE)
+}
+comparison$group <- factor(as.character(comparison$group),
+                           levels = names(group_files))
+comparison$model <- factor(as.character(comparison$model), levels = model_names)
+
+p4 <- ggplot(comparison, aes(x = model, y = elpd_diff, fill = group)) +
+  geom_hline(yintercept = 0, linewidth = .45, linetype = "dashed") +
+  geom_col(width = .78, colour = "#252525", linewidth = .25) +
+  geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                    ymax = elpd_diff + se_diff),
+                width = .17, linewidth = .4) +
+  facet_wrap(~group, nrow = 1,
+             labeller = labeller(group = as_labeller(group_labels))) +
+  scale_x_discrete(labels = model_labels, drop = FALSE) +
+  scale_fill_manual(values = group_cols, drop = FALSE) +
+  labs(x = NULL, y = "ELPD difference from best model",
+       title = "LOO model comparison") +
+  publication_theme(13.5) +
+  theme(axis.text.x = element_text(angle = 47, hjust = 1, vjust = 1,
+                                   size = 11.2),
+        axis.title.y = element_text(margin = margin(r = 8)))
+save_fig(p4, "Figure_4_LOO_model_comparison", width = 16.5, height = 6.0)
+
+# Optional: each Figure 4 group panel as a separate editable plot.
+for (g in names(group_files)) {
+  one_group <- comparison[as.character(comparison$group) == g, , drop = FALSE]
+  p4_one <- ggplot(one_group, aes(x = model, y = elpd_diff)) +
+    geom_hline(yintercept = 0, linetype = "dashed", linewidth = .45) +
+    geom_col(fill = unname(group_cols[g]), width = .70,
+             colour = "#252525", linewidth = .25) +
+    geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                      ymax = elpd_diff + se_diff), width = .15, linewidth = .45) +
+    scale_x_discrete(labels = model_labels, drop = FALSE) +
+    labs(x = NULL, y = "ELPD difference from best model",
+         title = unname(group_labels[g])) +
+    publication_theme(13.2) +
+    theme(axis.text.x = element_text(angle = 32, hjust = 1, size = 11.0))
+  save_fig(p4_one, paste0("Figure_4_", g, "_LOO"), 7.2, 5.1)
+}
+
+
+# Supplemental close-up: helps interpret the near-tie between two-channel models.
+zoom <- comparison[as.character(comparison$model) %in%
+                     c("learning_2channels", "learning_2channel_instr"), ]
+zoom$model <- factor(as.character(zoom$model),
+                     levels = c("learning_2channels", "learning_2channel_instr"))
+p_zoom <- ggplot(zoom, aes(x = model, y = elpd_diff, fill = group)) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = .4) +
+  geom_col(width = .65, colour = "#252525", linewidth = .25) +
+  geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                    ymax = elpd_diff + se_diff), width = .15) +
+  facet_wrap(~group, nrow = 1,
+             labeller = labeller(group = as_labeller(group_labels))) +
+  scale_x_discrete(labels = model_labels, drop = FALSE) +
+  scale_fill_manual(values = group_cols) +
+  labs(x = NULL, y = "ELPD difference from best model") +
+  publication_theme(13.2) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 10.8))
+save_fig(p_zoom, "Supplement_LOO_two_prior_models", 14.5, 5.0)
+
+# 5. LOAD ONLY FIVE MAIN-MODEL POSTERIORS -----------------------------------
+fit_paths <- setNames(file.path(fits_dir,
+                                paste0(main_prefix, "_", group_files, ".rdata")),
+                      names(group_files))
+if (!all(file.exists(fit_paths))) {
+  stop("Missing instruction-model fits:\n",
+       paste(fit_paths[!file.exists(fit_paths)], collapse = "\n"))
+}
+
+# Cache contains only 6 group parameters x posterior draws; it is small and
+# is automatically invalidated if the original .rdata size/mtime changes.
+file_info <- file.info(fit_paths)
+manifest <- data.frame(file = normalizePath(fit_paths),
+                       size = as.numeric(file_info$size),
+                       mtime = as.numeric(file_info$mtime),
+                       row.names = NULL)
+draw_cache <- file.path(figure_dir, "main_model_group_posterior_draws.rds")
+draws <- NULL
+if (!REBUILD_DRAW_CACHE && file.exists(draw_cache)) {
+  old <- tryCatch(readRDS(draw_cache), error = function(e) NULL)
+  if (!is.null(old) && identical(old$manifest, manifest) &&
+      identical(names(old$draws), names(group_files)) &&
+      all(vapply(old$draws, function(x) all(parameters %in% names(x)),
+                 logical(1)))) {
+    draws <- old$draws
+    message("Using cached main-model group posterior draws.")
+  }
+}
+
+if (is.null(draws)) {
+  draws <- list()
+  for (g in names(group_files)) {
+    message("Loading ", basename(fit_paths[[g]]), " (", g, ")")
+    env <- new.env(parent = globalenv())
+    nms <- load(fit_paths[[g]], envir = env)
+    fits <- nms[vapply(nms, function(nm) inherits(env[[nm]], "CmdStanMCMC"),
+                       logical(1))]
+    if (length(fits) != 1L) {
+      stop("Expected exactly one CmdStanMCMC in ", basename(fit_paths[[g]]),
+           "; found ", length(fits))
+    }
+    fit <- env[[fits[[1L]]]]
+    d <- as.data.frame(fit$draws(variables = parameters,
+                                 format = "draws_matrix"))
+    if (!all(parameters %in% names(d))) {
+      stop("Missing group parameter(s) in ", basename(fit_paths[[g]]),
+           ": ", paste(setdiff(parameters, names(d)), collapse = ", "))
+    }
+    d <- d[, parameters, drop = FALSE]
+    if (!all(is.finite(as.matrix(d)))) stop("Non-finite parameter draws for ", g)
+    draws[[g]] <- d
+    rm(d, fit, env)
+    invisible(gc())
+  }
+  saveRDS(list(manifest = manifest, draws = draws), draw_cache,
+          compress = "xz")
+}
+
+posterior_summary <- do.call(rbind, lapply(names(draws), function(g) {
+  do.call(rbind, lapply(parameters, function(par) {
+    x <- draws[[g]][[par]]
+    data.frame(group = g, parameter = par,
+               mean = mean(x), median = median(x),
+               lower = unname(quantile(x, .025)),
+               upper = unname(quantile(x, .975)))
+  }))
+}))
+rownames(posterior_summary) <- NULL
+write.csv(posterior_summary, file.path(figure_dir, "figure_parameter_summary.csv"),
+          row.names = FALSE)
+
+# Guard against inadvertently drawing a different fit from the one used in the text.
+old_summary_path <- file.path(table_dir, "main_model_parameter_summary.csv")
+if (file.exists(old_summary_path)) {
+  old_summ <- read.csv(old_summary_path, stringsAsFactors = FALSE)
+  if (all(c("group", "parameter", "mean") %in% names(old_summ))) {
+    a <- merge(posterior_summary, old_summ[, c("group", "parameter", "mean")],
+               by = c("group", "parameter"), suffixes = c("_new", "_saved"))
+    if (nrow(a) == 30L && any(abs(a$mean_new - a$mean_saved) > .02)) {
+      warning("New posterior figures differ from main_model_parameter_summary.csv; ",
+              "check whether the manuscript numbers use a different fit.")
+    }
+  }
+}
+
+summ <- function(x) {
+  c(mean = mean(x), lower = unname(quantile(x, .025)),
+    upper = unname(quantile(x, .975)))
+}
+
+# Calculate pointwise uncertainty using PAIRED alpha/beta posterior draws.
+curve_data <- list()
+rel_x <- sort(unique(c(seq(0, 100, by = .5), 50, 55, 65)))
+for (g in names(draws)) {
+  d <- draws[[g]]
+  rel <- do.call(rbind, lapply(rel_x, function(x) {
+    p <- pmin(pmax(x / 100, 1e-8), 1 - 1e-8)
+    yy <- 100 * plogis(d$mu_alpha * qlogis(p) + d$mu_beta)
+    if (x == 0) yy[] <- 0
+    if (x == 100) yy[] <- 100
+    data.frame(group = g, x = x, t(summ(yy)))
+  }))
+  seqw <- do.call(rbind, lapply(1:6, function(x) {
+    data.frame(group = g, x = x,
+               t(summ(exp(d$mu_lambda * (x - 6)))))
+  }))
+  prior <- do.call(rbind, lapply(seq(1, 99, by = 1), function(x) {
+    yy <- 100 * plogis(d$mu_alpha0 * qlogis(x / 100) + d$mu_beta0)
+    data.frame(group = g, x = x, t(summ(yy)))
+  }))
+  curve_data[[paste0(g, "_reliability")]] <- transform(rel, kind = "reliability")
+  curve_data[[paste0(g, "_recency")]] <- transform(seqw, kind = "recency")
+  curve_data[[paste0(g, "_prior")]] <- transform(prior, kind = "prior")
+}
+curves <- do.call(rbind, curve_data)
+rownames(curves) <- NULL
+curves$group <- factor(curves$group, levels = names(group_files))
+write.csv(curves, file.path(figure_dir, "figure5_and_prior_curve_data.csv"),
+          row.names = FALSE)
+
+# 6. FIGURE 5: RELIABILITY DISTORTION + SEQUENTIAL WEIGHTING -----------------
+rel <- curves[curves$kind == "reliability", ]
+rel_points <- rel[rel$x %in% c(50, 55, 65), ]
+seqw <- curves[curves$kind == "recency", ]
+
+p5a <- ggplot(rel, aes(x = x, y = mean, colour = group, fill = group,
+                       group = group)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed",
+              colour = "#4A4A4A", linewidth = .5) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .10,
+              colour = NA) +
+  geom_line(linewidth = 1.05) +
+  geom_errorbar(data = rel_points,
+                aes(ymin = lower, ymax = upper), width = 1.0,
+                linewidth = .5, show.legend = FALSE) +
+  geom_point(data = rel_points, shape = 21, size = 2.4,
+             stroke = .65, colour = "#252525", show.legend = FALSE) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_x_continuous(breaks = c(0, 25, 50, 75, 100), limits = c(0, 100),
+                     expand = expansion(mult = 0)) +
+  scale_y_continuous(breaks = c(0, 25, 50, 75, 100), limits = c(0, 100),
+                     expand = expansion(mult = 0)) +
+  coord_fixed(ratio = 1) +
+  labs(tag = "A", title = "Reliability distortion",
+       x = "Stated reliability (%)", y = "Distorted reliability (%)") +
+  publication_theme(13.0) +
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 9),
+        legend.key.width = grid::unit(.32, "in"),
+        plot.tag.position = c(.02, .99)) +
+  guides(fill = "none", colour = guide_legend(nrow = 2, byrow = TRUE))
+
+p5b <- ggplot(seqw, aes(x = x, y = mean, colour = group, fill = group,
+                        group = group)) +
+  geom_hline(yintercept = 1, colour = "#4A4A4A", linetype = "dashed",
+             linewidth = .5) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .10,
+              colour = NA) +
+  geom_line(linewidth = 1.05) +
+  geom_point(size = 2.0) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_x_continuous(breaks = 1:6, limits = c(1, 6),
+                     expand = expansion(mult = .04)) +
+  scale_y_continuous(limits = c(0, 1.05),
+                     breaks = seq(0, 1, by = .2),
+                     expand = expansion(mult = c(0, .01))) +
+  labs(tag = "B", title = "Sequential weighting",
+       x = "Sample position", y = "Weight relative to sample 6") +
+  publication_theme(13.0) +
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 9),
+        legend.key.width = grid::unit(.32, "in"),
+        plot.tag.position = c(.02, .99)) +
+  guides(fill = "none", colour = guide_legend(nrow = 2, byrow = TRUE))
+
+# Separate publication-ready figures; no panel-combining dependency.
+save_fig(p5a, "Figure_5A_reliability_distortion", 7.4, 6.5)
+save_fig(p5b, "Figure_5B_sequential_weighting", 7.4, 6.0)
+
+# 7. FIGURE 6: THREE INDEPENDENT GROUP-LEVEL POSTERIOR BOXPLOTS ------------
+# The manuscript legends describe each panel independently. Each file therefore
+# contains exactly one parameter; the boxes summarise posterior uncertainty
+# in the GROUP-level parameter, not participant-level heterogeneity.
+# ggplot2 boxplots: median / quartiles / 1.5 x IQR whiskers.
+
+make_parameter_boxplot <- function(parameter, panel_tag, title) {
+  data <- do.call(rbind, lapply(names(draws), function(g) {
+    data.frame(group = g, value = draws[[g]][[parameter]])
+  }))
+  data$group <- factor(data$group, levels = names(group_files))
+  benchmark <- unname(reference_values[[parameter]])
+  
+  ggplot(data, aes(x = group, y = value, fill = group)) +
+    geom_hline(yintercept = benchmark, colour = "#454545",
+               linetype = "dashed", linewidth = .55) +
+    geom_boxplot(width = .62, alpha = .88, outlier.shape = NA,
+                 colour = "#303030", linewidth = .46,
+                 coef = 1.5) +
+    scale_fill_manual(values = group_cols, labels = group_labels,
+                      drop = FALSE) +
+    labs(tag = panel_tag, title = title,
+         x = "Experimental group", y = "Group-level posterior parameter") +
+    publication_theme(13.5) +
+    theme(legend.position = "bottom",
+          legend.text = element_text(size = 11),
+          axis.text.x = element_text(size = 11.5),
+          plot.tag.position = c(.02, .99),
+          plot.title = element_text(margin = margin(b = 8))) +
+    guides(fill = guide_legend(nrow = 2, byrow = TRUE))
+}
+
+p6a <- make_parameter_boxplot("mu_delta", "A",
+                              expression("Belief updating (" * delta * ")"))
+p6b <- make_parameter_boxplot("mu_alpha0", "B",
+                              expression("Prior sensitivity (" * alpha[0] * ")"))
+p6c <- make_parameter_boxplot("mu_beta0", "C",
+                              expression("Prior bias (" * beta[0] * ")"))
+save_fig(p6a, "Figure_6A_belief_updating_delta", 7.3, 5.7)
+save_fig(p6b, "Figure_6B_prior_sensitivity_alpha0", 7.3, 5.7)
+save_fig(p6c, "Figure_6C_prior_bias_beta0", 7.3, 5.7)
+
+# Separate parameter plots for the three parameters entering Figure 5.
+# These are supplementary analyses; Figure 5 itself shows their modelled effects.
+save_fig(make_parameter_boxplot("mu_alpha", "",
+                                expression("Reliability sensitivity (" * alpha * ")")),
+         "Supplement_alpha_posterior_boxplot", 7.3, 5.7)
+save_fig(make_parameter_boxplot("mu_beta", "",
+                                expression("Reliability bias (" * beta * ")")),
+         "Supplement_beta_posterior_boxplot", 7.3, 5.7)
+save_fig(make_parameter_boxplot("mu_lambda", "",
+                                expression("Recency (" * lambda * ")")),
+         "Supplement_lambda_posterior_boxplot", 7.3, 5.7)
+
+# 8. OPTIONAL SUPPLEMENTARY FIGURES -----------------------------------------
+# Prior curve: an isolated log-odds transformation, NOT the full choice model.
+prior <- curves[curves$kind == "prior", ]
+p_prior <- ggplot(prior, aes(x = x, y = mean, colour = group, fill = group,
+                             group = group)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", colour = "#444444") +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .10, colour = NA) +
+  geom_line(linewidth = 1.05) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 25)) +
+  scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25)) +
+  coord_fixed() +
+  labs(x = "Learned prior P(Blue) (%)",
+       y = "Transformed prior channel (%)") +
+  publication_theme(13.0) +
+  theme(legend.position = "bottom") +
+  guides(colour = guide_legend(nrow = 2, byrow = TRUE))
+save_fig(p_prior, "Supplement_prior_channel_transformation", 7.2, 6.6)
+
+# Posterior group estimates and 95% CrI for all six parameters.
+labels_all <- c(mu_alpha="alpha", mu_beta="beta", mu_lambda="lambda",
+                mu_delta="delta", mu_alpha0="alpha[0]", mu_beta0="beta[0]")
+all_summary <- posterior_summary
+all_summary$group <- factor(all_summary$group, levels = names(group_files))
+all_summary$parameter <- factor(all_summary$parameter, levels = parameters)
+all_refs <- data.frame(parameter = factor(parameters, levels = parameters),
+                       reference = unname(reference_values[parameters]))
+p_all <- ggplot(all_summary, aes(x = group, y = mean, colour = group)) +
+  geom_hline(data = all_refs, aes(yintercept = reference),
+             inherit.aes = FALSE, linetype = "dashed", colour = "#555555") +
+  geom_linerange(aes(ymin = lower, ymax = upper), linewidth = .75) +
+  geom_point(size = 2.5) +
+  facet_wrap(~parameter, scales = "free_y", ncol = 3,
+             labeller = labeller(parameter = as_labeller(labels_all, label_parsed))) +
+  scale_colour_manual(values = group_cols) +
+  labs(x = "Experimental group", y = "Posterior mean and 95% CrI") +
+  publication_theme(13.0)
+save_fig(p_all, "Supplement_all_six_parameter_intervals", 11.5, 7.2)
+
+contrast_csv <- file.path(table_dir, "main_pairwise_statistics_full.csv")
+if (file.exists(contrast_csv)) {
+  contrasts <- read.csv(contrast_csv, stringsAsFactors = FALSE)
+  if (all(c("parameter", "group1", "group2", "mean", "lower", "upper",
+            "CrI_excludes_zero") %in% names(contrasts))) {
+    significant <- contrasts[contrasts$CrI_excludes_zero %in% TRUE, ]
+    if (nrow(significant)) {
+      significant$contrast <- paste(significant$group1,
+                                    significant$group2, sep = " - ")
+      significant$parameter <- factor(significant$parameter,
+                                      levels = parameters)
+      p_contrasts <- ggplot(significant,
+                            aes(x = mean, y = contrast)) +
+        geom_vline(xintercept = 0, linetype = "dashed", colour = "#555555") +
+        geom_segment(aes(x = lower, xend = upper, yend = contrast),
+                     linewidth = .75, colour = "#333333") +
+        geom_point(size = 2.35, colour = "#1C4F7D") +
+        facet_wrap(~parameter, scales = "free_x", ncol = 3,
+                   labeller = labeller(parameter = as_labeller(labels_all,
+                                                               label_parsed))) +
+        labs(x = "Group contrast (posterior mean and 95% CrI)",
+             y = "Group 1 minus group 2") +
+        publication_theme(13.0)
+      save_fig(p_contrasts, "Supplement_credible_group_contrasts", 11.3, 6.1)
+    }
+  }
+}
+
+# 9. CAPTION AND INTERPRETATION NOTES ---------------------------------------
+caption_notes <- c(
+  "Figure 4. Leave-one-out model comparison across five experimental groups.",
+  "Bars indicate ELPD differences relative to the best-fitting model within each group; error bars are one standard error. Higher ELPD indicates better predictive performance.",
+  "The four models are Simple, Learning, Learning + Prior Weighting, and Learning + Prior Weighting + Instruction.",
+  "NOTE: Original saved LOO pointwise observation ordering remains to be independently verified before the comparison is treated as final.",
+  "",
+  "Figure 5. Reliability distortion and sequential weighting.",
+  "(A) Distorted reliability as a function of stated reliability, derived from paired group-level posterior draws of alpha and beta. Dashed line: normative identity transformation.",
+  "Markers identify the experimentally presented 50%, 55%, and 65% sources. Ribbons and marker error bars: pointwise 95% credible intervals.",
+  "The full 0-100% curve is an extrapolation outside the experimental source levels.",
+  "(B) Sequential weighting derived from group-level lambda posterior draws: exp(lambda*(position-6)); the sixth sample has relative weight 1.",
+  "Ribbons indicate pointwise 95% credible intervals. Dashed horizontal line: equal weighting across samples.",
+  "Lambda was constrained positive, so its fitted sign does not independently establish recency over equal weighting.",
+  "",
+  "Figure 6. Belief updating and prior-belief weighting (three separate plot files).",
+  "(A) Delta: feedback retention; dashed reference = 1, no discounting of accumulated feedback.",
+  "(B) Alpha0: prior sensitivity; dashed reference = 1, unchanged learned prior log-odds.",
+  "(C) Beta0: prior bias; dashed reference = 0, no additional baseline colour bias.",
+  "Boxplots show posterior distributions of group-level parameter estimates (NOT participant-specific distributions). Boxes: median/IQR; whiskers: 1.5 x IQR.",
+  "Delta was bounded above by 1 in these fitted models; comparing its interval with that boundary alone does not demonstrate optimal/suboptimal learning.",
+  "",
+  "Supplement prior-channel transformation: logit^(-1)(alpha0*logit(p)+beta0); this is an isolated channel transformation, not the complete choice probability.",
+  "Abbreviations: IU = Implicit Unaware, IA = Implicit Aware, EU = Explicit Undirected, ET = Explicit True, ED = Explicit Deceptive."
+)
+writeLines(caption_notes, file.path(figure_dir, "figure_captions_and_notes.txt"))
+message("\nAll standalone publication figures saved to:\n", figure_dir,
+        "\nInspect the PDF versions before submission.")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+rm(list = ls(all.names = TRUE))
+
+# ============================================================================
+# PAPER-READY STANDALONE MODELLING FIGURES
+# FIGURE 4: Four-model LOO comparison across five experimental groups.
+# FIGURE 5: Reliability distortion and sequential weighting (lambda), side by side.
+# FIGURE 6: Belief updating (delta) and the two prior-weighting parameters.
+# Additional original plots are retained as individual and supplementary PNGs:
+# LOO group panels/close-up; reliability/position curves; individual boxplots;
+# parameter densities/histograms, six-parameter intervals and boxplots;
+# prior-channel curve and credible between-group posterior contrasts.
+#
+# NO posterior predictive checks. NO PDFs, TIFFs, CSVs or new RDS files.
+# No model refits and no synthetic or invented results. Existing fitted files are read.
+# ============================================================================
+
+# 1. PATHS AND PACKAGES ------------------------------------------------------
+project_dir <- path.expand("~/Documents/GitHub/reliable_info_bias")
+fits_dir <- file.path(project_dir, "stan/results/fits/exp11_unaware")
+loo_dir <- file.path(project_dir, "stan/results/loo/exp11_unaware")
+analysis_dir <- file.path(project_dir, "stan/results/four_model_analysis")
+table_dir <- file.path(analysis_dir, "tables")
+figure_dir <- file.path(analysis_dir, "paper_figures", "manuscript_png_only")
+dir.create(figure_dir, recursive = TRUE, showWarnings = FALSE)
+
+required <- c("ggplot2", "cmdstanr", "loo", "patchwork", "gridExtra")
+missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing)) {
+  stop("Missing required R packages: ", paste(missing, collapse = ", "))
+}
+suppressPackageStartupMessages({
+  library(ggplot2)
+  library(cmdstanr)
+  library(loo)
+  library(patchwork)
+  library(gridExtra)
+})
+
+# If an existing valid group-draw cache is present, it may be read.
+# This plotting script does not write or update any caches.
+USE_EXISTING_DRAW_CACHE <- TRUE
+SHOW_PLOTS <- FALSE  # Set TRUE to preview each figure in RStudio
+PNG_DPI <- 400
+
+# 2. EXACT MODEL AND GROUP NAMES ---------------------------------------------
+group_files <- c(
+  IU = "unaware_exp11",
+  IA = "aware_exp11",
+  EU = "aware_exp12",
+  ET = "truthful_exp13",
+  ED = "deceptive_exp13"
+)
+group_labels <- c(
+  IU = "Implicit Unaware",
+  IA = "Implicit Aware",
+  EU = "Explicit Undirected",
+  ET = "Explicit True",
+  ED = "Explicit Deceptive"
+)
+# Retain the colour coding used in the original analysis.
+group_cols <- c(
+  IU = "#F4A3A3",
+  IA = "#8FD694",
+  EU = "#E69F00",
+  ET = "#1B7837",
+  ED = "#8B0000"
+)
+model_names <- c("simple", "learning", "learning_2channels",
+                 "learning_2channel_instr")
+model_labels <- c(
+  simple = "Basic",
+  learning = "Learning",
+  learning_2channels = "L & PW",
+  learning_2channel_instr = "L & PW & PI"
+)
+# Fit filenames use learning_2channels; SAVED LOO filenames use 2channels.
+loo_prefix <- c(
+  simple = "simple",
+  learning = "learning",
+  learning_2channels = "2channels",
+  learning_2channel_instr = "learning_2channel_instr"
+)
+main_prefix <- "learning_2channel_instr"
+parameters <- c("mu_alpha", "mu_beta", "mu_lambda", "mu_delta",
+                "mu_alpha0", "mu_beta0")
+reference_values <- c(mu_alpha=1, mu_beta=0, mu_lambda=0,
+                      mu_delta=1, mu_alpha0=1, mu_beta0=0)
+
+# 3. CONSISTENT PUBLICATION GRAPHICS ----------------------------------------
+publication_theme <- function(base_size = 18.0) {
+  theme_classic(base_size = base_size, base_family = "sans") +
+    theme(
+      plot.title = element_text(face = "bold", size = base_size + 1.5),
+      plot.tag = element_text(face = "bold", size = base_size + 3.5),
+      plot.margin = margin(12, 14, 12, 12),
+      axis.title = element_text(size = base_size + 3, colour = "#171717"),
+      axis.text = element_text(size = base_size + 1.0, colour = "#292929"),
+      axis.line = element_line(colour = "#303030", linewidth = .45),
+      axis.ticks = element_line(linewidth = .4),
+      strip.background = element_blank(),
+      strip.text = element_text(face = "bold", size = base_size + .6),
+      panel.spacing = grid::unit(.3, "in"),
+      legend.title = element_blank(),
+      legend.text = element_text(size = base_size - .2),
+      legend.position = "none"
+    )
+}
+
+save_fig <- function(plot, name, width, height) {
+  # One PNG per requested figure. Existing files with the same name are replaced.
+  ggplot2::ggsave(file.path(figure_dir, paste0(name, ".png")), plot = plot,
+                  width = width, height = height, units = "in",
+                  dpi = PNG_DPI, bg = "white", limitsize = FALSE)
+  if (SHOW_PLOTS) print(plot)
+  message("Saved PNG: ", name)
+}
+
+extract_legend_grob <- function(plot) {
+  g <- ggplotGrob(plot)
+  idx <- which(vapply(g$grobs, function(x) x$name, character(1)) == "guide-box")
+  if (!length(idx)) return(NULL)
+  g$grobs[[idx[1]]]
+}
+
+save_arranged_grob <- function(grob_obj, name, width, height) {
+  ggplot2::ggsave(file.path(figure_dir, paste0(name, ".png")), plot = grob_obj,
+                  width = width, height = height, units = "in",
+                  dpi = PNG_DPI, bg = "white", limitsize = FALSE)
+  message("Saved PNG: ", name)
+}
+
+# 4. FIGURE 4: LOO COMPARISON ------------------------------------------------
+# Compare ELPD only within each group; do not compare absolute ELPD across groups.
+# Saved LOO pointwise ordering must match between models within each group.
+
+# Prefer the CSV created by the user's already-completed four-model analysis.
+# If unavailable or incomplete, read the 20 small SAVED LOO objects, not the fits.
+comparison_csv <- file.path(table_dir, "loo_comparisons_all_groups.csv")
+comparison <- NULL
+if (file.exists(comparison_csv)) {
+  x <- tryCatch(read.csv(comparison_csv, stringsAsFactors = FALSE),
+                error = function(e) NULL)
+  needed <- c("group", "model", "elpd_diff", "se_diff")
+  expected <- as.vector(outer(names(group_files), model_names, paste, sep="/"))
+  if (!is.null(x) && all(needed %in% names(x)) &&
+      nrow(x) == 20L &&
+      setequal(paste(x$group, x$model, sep="/"), expected) &&
+      all(is.finite(x$elpd_diff)) && all(is.finite(x$se_diff))) {
+    comparison <- x
+    message("Using the complete, previously computed LOO comparison CSV.")
+  }
+}
+
+find_loo_objects <- function(x, depth = 0L) {
+  if (inherits(x, "loo")) return(list(x))
+  if (!is.list(x) || depth >= 5L) return(list())
+  unlist(lapply(x, find_loo_objects, depth = depth + 1L), recursive = FALSE)
+}
+
+read_loo_rdata <- function(path) {
+  if (!file.exists(path)) stop("Saved LOO file not found: ", path)
+  env <- new.env(parent = globalenv())
+  nms <- load(path, envir = env)
+  objects <- find_loo_objects(mget(nms, envir = env, inherits = FALSE))
+  if (length(objects) != 1L) {
+    stop("Expected one LOO object in ", basename(path),
+         "; found ", length(objects))
+  }
+  objects[[1L]]
+}
+
+if (is.null(comparison)) {
+  message("No complete comparison CSV; reading the 20 saved LOO files.")
+  chunks <- list()
+  for (g in names(group_files)) {
+    objs <- lapply(model_names, function(m) {
+      name <- paste0(loo_prefix[[m]], "_", group_files[[g]], ".rdata")
+      read_loo_rdata(file.path(loo_dir, name))
+    })
+    names(objs) <- model_names
+    counts <- vapply(objs, function(x) nrow(x$pointwise), integer(1))
+    if (length(unique(counts)) != 1L) {
+      stop("LOO observation count mismatch in group ", g)
+    }
+    cmp <- as.data.frame(loo::loo_compare(objs))
+    cmp$model <- rownames(cmp)
+    cmp$group <- g
+    chunks[[g]] <- cmp
+  }
+  comparison <- do.call(rbind, chunks)
+}
+comparison$group <- factor(as.character(comparison$group),
+                           levels = names(group_files))
+comparison$model <- factor(as.character(comparison$model), levels = model_names)
+
+p4 <- ggplot(comparison, aes(x = model, y = elpd_diff, fill = group)) +
+  geom_hline(yintercept = 0, linewidth = .45, linetype = "dashed") +
+  geom_col(width = .78, colour = "#252525", linewidth = .25) +
+  geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                    ymax = elpd_diff + se_diff),
+                width = .17, linewidth = .4) +
+  facet_wrap(~group, nrow = 1,
+             labeller = labeller(group = as_labeller(group_labels))) +
+  scale_x_discrete(labels = model_labels, drop = FALSE) +
+  scale_fill_manual(values = group_cols, drop = FALSE) +
+  labs(x = NULL, y = "ELPD difference from best model",
+       title = "LOO model comparison") +
+  publication_theme(16.2) +
+  theme(axis.text.x = element_text(angle = 47, hjust = 1, vjust = 1,
+                                   size = 13.2),
+        axis.title.y = element_text(margin = margin(r = 8)))
+save_fig(p4, "Figure_4_LOO_model_comparison", width = 19.0, height = 7.3)
+
+# Optional: each Figure 4 group panel as a separate editable plot.
+for (g in names(group_files)) {
+  one_group <- comparison[as.character(comparison$group) == g, , drop = FALSE]
+  p4_one <- ggplot(one_group, aes(x = model, y = elpd_diff)) +
+    geom_hline(yintercept = 0, linetype = "dashed", linewidth = .45) +
+    geom_col(fill = unname(group_cols[g]), width = .70,
+             colour = "#252525", linewidth = .25) +
+    geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                      ymax = elpd_diff + se_diff), width = .15, linewidth = .45) +
+    scale_x_discrete(labels = model_labels, drop = FALSE) +
+    labs(x = NULL, y = "ELPD difference from best model",
+         title = unname(group_labels[g])) +
+    publication_theme(16.0) +
+    theme(axis.text.x = element_text(angle = 32, hjust = 1, size = 13.0))
+  save_fig(p4_one, paste0("Figure_4_", g, "_LOO"), 7.2, 5.1)
+}
+
+
+# Supplemental close-up: helps interpret the near-tie between two-channel models.
+zoom <- comparison[as.character(comparison$model) %in%
+                     c("learning_2channels", "learning_2channel_instr"), ]
+zoom$model <- factor(as.character(zoom$model),
+                     levels = c("learning_2channels", "learning_2channel_instr"))
+p_zoom <- ggplot(zoom, aes(x = model, y = elpd_diff, fill = group)) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = .4) +
+  geom_col(width = .65, colour = "#252525", linewidth = .25) +
+  geom_errorbar(aes(ymin = elpd_diff - se_diff,
+                    ymax = elpd_diff + se_diff), width = .15) +
+  facet_wrap(~group, nrow = 1,
+             labeller = labeller(group = as_labeller(group_labels))) +
+  scale_x_discrete(labels = model_labels, drop = FALSE) +
+  scale_fill_manual(values = group_cols) +
+  labs(x = NULL, y = "ELPD difference from best model") +
+  publication_theme(15.0) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 12.8))
+save_fig(p_zoom, "Supplement_LOO_two_prior_models", 16.5, 6.2)
+
+# 5. LOAD ONLY FIVE MAIN-MODEL POSTERIORS -----------------------------------
+fit_paths <- setNames(file.path(fits_dir,
+                                paste0(main_prefix, "_", group_files, ".rdata")),
+                      names(group_files))
+if (!all(file.exists(fit_paths))) {
+  stop("Missing instruction-model fits:\n",
+       paste(fit_paths[!file.exists(fit_paths)], collapse = "\n"))
+}
+
+# A pre-existing cache may accelerate plotting if its manifest exactly matches
+# the five currently selected fits. This script never creates a cache.
+file_info <- file.info(fit_paths)
+manifest <- data.frame(file = normalizePath(fit_paths),
+                       size = as.numeric(file_info$size),
+                       mtime = as.numeric(file_info$mtime),
+                       row.names = NULL)
+draw_cache <- file.path(figure_dir, "main_model_group_posterior_draws.rds")
+draws <- NULL
+if (USE_EXISTING_DRAW_CACHE && file.exists(draw_cache)) {
+  old <- tryCatch(readRDS(draw_cache), error = function(e) NULL)
+  if (!is.null(old) && identical(old$manifest, manifest) &&
+      identical(names(old$draws), names(group_files)) &&
+      all(vapply(old$draws, function(x) all(parameters %in% names(x)),
+                 logical(1)))) {
+    draws <- old$draws
+    message("Using cached main-model group posterior draws.")
+  }
+}
+
+if (is.null(draws)) {
+  draws <- list()
+  for (g in names(group_files)) {
+    message("Loading ", basename(fit_paths[[g]]), " (", g, ")")
+    env <- new.env(parent = globalenv())
+    nms <- load(fit_paths[[g]], envir = env)
+    fits <- nms[vapply(nms, function(nm) inherits(env[[nm]], "CmdStanMCMC"),
+                       logical(1))]
+    if (length(fits) != 1L) {
+      stop("Expected exactly one CmdStanMCMC in ", basename(fit_paths[[g]]),
+           "; found ", length(fits))
+    }
+    fit <- env[[fits[[1L]]]]
+    d <- as.data.frame(fit$draws(variables = parameters,
+                                 format = "draws_matrix"))
+    if (!all(parameters %in% names(d))) {
+      stop("Missing group parameter(s) in ", basename(fit_paths[[g]]),
+           ": ", paste(setdiff(parameters, names(d)), collapse = ", "))
+    }
+    d <- d[, parameters, drop = FALSE]
+    if (!all(is.finite(as.matrix(d)))) stop("Non-finite parameter draws for ", g)
+    draws[[g]] <- d
+    rm(d, fit, env)
+    invisible(gc())
+  }
+}
+
+posterior_summary <- do.call(rbind, lapply(names(draws), function(g) {
+  do.call(rbind, lapply(parameters, function(par) {
+    x <- draws[[g]][[par]]
+    data.frame(group = g, parameter = par,
+               mean = mean(x), median = median(x),
+               lower = unname(quantile(x, .025)),
+               upper = unname(quantile(x, .975)))
+  }))
+}))
+rownames(posterior_summary) <- NULL
+
+# Guard against inadvertently drawing a different fit from the one used in the text.
+old_summary_path <- file.path(table_dir, "main_model_parameter_summary.csv")
+if (file.exists(old_summary_path)) {
+  old_summ <- read.csv(old_summary_path, stringsAsFactors = FALSE)
+  if (all(c("group", "parameter", "mean") %in% names(old_summ))) {
+    a <- merge(posterior_summary, old_summ[, c("group", "parameter", "mean")],
+               by = c("group", "parameter"), suffixes = c("_new", "_saved"))
+    if (nrow(a) == 30L && any(abs(a$mean_new - a$mean_saved) > .02)) {
+      warning("New posterior figures differ from main_model_parameter_summary.csv; ",
+              "check whether the manuscript numbers use a different fit.")
+    }
+  }
+}
+
+summ <- function(x) {
+  c(mean = mean(x), lower = unname(quantile(x, .025)),
+    upper = unname(quantile(x, .975)))
+}
+
+# Calculate pointwise uncertainty using PAIRED alpha/beta posterior draws.
+curve_data <- list()
+rel_x <- sort(unique(c(seq(0, 100, by = .5), 50, 55, 65)))
+for (g in names(draws)) {
+  d <- draws[[g]]
+  rel <- do.call(rbind, lapply(rel_x, function(x) {
+    p <- pmin(pmax(x / 100, 1e-8), 1 - 1e-8)
+    yy <- 100 * plogis(d$mu_alpha * qlogis(p) + d$mu_beta)
+    if (x == 0) yy[] <- 0
+    if (x == 100) yy[] <- 100
+    data.frame(group = g, x = x, t(summ(yy)))
+  }))
+  seqw <- do.call(rbind, lapply(1:6, function(x) {
+    data.frame(group = g, x = x,
+               t(summ(exp(d$mu_lambda * (x - 6)))))
+  }))
+  prior <- do.call(rbind, lapply(seq(1, 99, by = 1), function(x) {
+    yy <- 100 * plogis(d$mu_alpha0 * qlogis(x / 100) + d$mu_beta0)
+    data.frame(group = g, x = x, t(summ(yy)))
+  }))
+  curve_data[[paste0(g, "_reliability")]] <- transform(rel, kind = "reliability")
+  curve_data[[paste0(g, "_recency")]] <- transform(seqw, kind = "recency")
+  curve_data[[paste0(g, "_prior")]] <- transform(prior, kind = "prior")
+}
+curves <- do.call(rbind, curve_data)
+rownames(curves) <- NULL
+curves$group <- factor(curves$group, levels = names(group_files))
+
+# 6. FIGURE 5: RELIABILITY DISTORTION + SEQUENTIAL WEIGHTING -----------------
+rel <- curves[curves$kind == "reliability", ]
+rel_points <- rel[rel$x %in% c(50, 55, 65), ]
+seqw <- curves[curves$kind == "recency", ]
+
+p5a <- ggplot(rel, aes(x = x, y = mean, colour = group, fill = group,
+                       group = group)) +
+  geom_abline(slope = 1, intercept = 0, linetype = "dashed",
+              colour = "#4A4A4A", linewidth = .5) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .10,
+              colour = NA) +
+  geom_line(linewidth = 1.05) +
+  geom_errorbar(data = rel_points,
+                aes(ymin = lower, ymax = upper), width = 1.0,
+                linewidth = .5, show.legend = FALSE) +
+  geom_point(data = rel_points, shape = 21, size = 2.4,
+             stroke = .65, colour = "#252525", show.legend = FALSE) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_x_continuous(breaks = c(0, 25, 50, 75, 100), limits = c(0, 100),
+                     expand = expansion(mult = 0)) +
+  scale_y_continuous(breaks = c(0, 25, 50, 75, 100), limits = c(0, 100),
+                     expand = expansion(mult = 0)) +
+  coord_fixed(ratio = 1) +
+  labs(tag = "A", title = "Reliability distortion",
+       x = "Stated reliability (%)", y = "Distorted reliability (%)") +
+  publication_theme(16.0) +
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 13.5),
+        legend.key.width = grid::unit(.36, "in"),
+        plot.tag.position = c(.02, .99)) +
+  guides(fill = "none", colour = guide_legend(nrow = 2, byrow = TRUE))
+
+p5b <- ggplot(seqw, aes(x = x, y = mean, colour = group, fill = group,
+                        group = group)) +
+  geom_hline(yintercept = 1, colour = "#4A4A4A", linetype = "dashed",
+             linewidth = .5) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .10,
+              colour = NA) +
+  geom_line(linewidth = 1.05) +
+  geom_point(size = 2.0) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_x_continuous(breaks = 1:6, limits = c(1, 6),
+                     expand = expansion(mult = .04)) +
+  scale_y_continuous(limits = c(0, 1.05),
+                     breaks = seq(0, 1, by = .2),
+                     expand = expansion(mult = c(0, .01))) +
+  labs(tag = "B", title = expression("Sequential weighting (" * lambda * ")"),
+       x = "Sample position", y = "Weight relative to sample 6") +
+  publication_theme(16.0) +
+  theme(legend.position = "none",
+        plot.tag.position = c(.02, .99))
+
+# Main manuscript figure: one two-panel PNG, with one shared legend only.
+p5a_for_legend <- p5a + theme(legend.position = "bottom")
+p5_legend <- extract_legend_grob(p5a_for_legend)
+p5a_noleg <- p5a + theme(legend.position = "none")
+p5b_noleg <- p5b + theme(legend.position = "none")
+p5_panels <- p5a_noleg | p5b_noleg
+p5_combined <- gridExtra::arrangeGrob(
+  p5_panels,
+  p5_legend,
+  ncol = 1,
+  heights = c(11.5, 1.8)
+)
+save_arranged_grob(p5_combined, "Figure_5_reliability_distortion_and_sequential_weighting", 17.2, 8.5)
+
+# Preserve the individual curves from the original script as PNGs too.
+save_fig(p5a, "Figure_5A_reliability_distortion", 8.5, 7.0)
+save_fig(p5b, "Figure_5B_sequential_weighting", 8.5, 7.0)
+
+# 7. FIGURE 6: BELIEF UPDATING, ALPHA0 AND BETA0 IN ONE THREE-PANEL FIGURE ----------
+# Boxplots summarise posterior uncertainty
+# in the GROUP-level parameter, not participant-level heterogeneity.
+# ggplot2 boxplots: median / quartiles / 1.5 x IQR whiskers.
+
+make_parameter_boxplot <- function(parameter, panel_tag, title) {
+  data <- do.call(rbind, lapply(names(draws), function(g) {
+    data.frame(group = g, value = draws[[g]][[parameter]])
+  }))
+  data$group <- factor(data$group, levels = names(group_files))
+  benchmark <- unname(reference_values[[parameter]])
+  
+  ggplot(data, aes(x = group, y = value, fill = group)) +
+    geom_hline(yintercept = benchmark, colour = "#454545",
+               linetype = "dashed", linewidth = .55) +
+    geom_boxplot(width = .62, alpha = .88, outlier.shape = NA,
+                 colour = "#303030", linewidth = .46,
+                 coef = 1.5) +
+    scale_fill_manual(values = group_cols, labels = group_labels,
+                      drop = FALSE) +
+    labs(tag = panel_tag, title = title,
+         x = "Experimental group", y = "Group-level posterior parameter") +
+    publication_theme(15.0) +
+    theme(legend.position = "bottom",
+          legend.text = element_text(size = 11),
+          axis.text.x = element_text(size = 13.2),
+          plot.tag.position = c(.02, .99),
+          plot.title = element_text(margin = margin(b = 8))) +
+    guides(fill = guide_legend(nrow = 2, byrow = TRUE))
+}
+
+p6a <- make_parameter_boxplot("mu_delta", "A",
+                              expression("Belief updating (" * delta * ")"))
+p6b <- make_parameter_boxplot("mu_alpha0", "B",
+                              expression("Prior weighting (" * alpha[0] * ")"))
+p6c <- make_parameter_boxplot("mu_beta0", "C",
+                              expression("Prior weighting (" * beta[0] * ")"))
+# Three-panel manuscript figure; both prior panels use the same descriptor.
+p6 <- (p6a | p6b | p6c) + patchwork::plot_layout(guides = "collect") &
+  theme(legend.position = "bottom", legend.text = element_text(size = 12))
+save_fig(p6, "Figure_6_belief_updating_and_prior_weighting", 18.8, 7.8)
+
+# Also retain the three individual plots from the supplied script.
+save_fig(p6a, "Figure_6A_belief_updating_delta", 8.4, 6.5)
+save_fig(p6b, "Figure_6B_prior_weighting_alpha0", 8.2, 6.3)
+save_fig(p6c, "Figure_6C_prior_weighting_beta0", 8.2, 6.3)
+
+# Separate parameter plots for the three parameters entering Figure 5.
+# These are supplementary analyses; Figure 5 itself shows their modelled effects.
+save_fig(make_parameter_boxplot("mu_alpha", "",
+                                expression("Reliability distortion (" * alpha * ")")),
+         "Supplement_reliability_distortion_alpha_boxplot", 7.3, 5.7)
+save_fig(make_parameter_boxplot("mu_beta", "",
+                                expression("Reliability distortion (" * beta * ")")),
+         "Supplement_reliability_distortion_beta_boxplot", 7.3, 5.7)
+save_fig(make_parameter_boxplot("mu_lambda", "",
+                                expression("Recency (" * lambda * ")")),
+         "Supplement_lambda_posterior_boxplot", 7.3, 5.7)
+
+# 8. COMPLETE ORIGINAL PARAMETER-PLOT SET -----------------------------------
+# These are group-level posterior draws from the six-parameter instruction model,
+# NOT posterior predictive checks or participant-level distributions.
+
+parameter_plot_labels <- c(
+  mu_alpha = "Reliability~distortion~(alpha)",
+  mu_beta = "Reliability~distortion~(beta)",
+  mu_lambda = "Sequential~weighting~(lambda)",
+  mu_delta = "Belief~updating~(delta)",
+  mu_alpha0 = "Prior~weighting~(alpha[0])",
+  mu_beta0 = "Prior~weighting~(beta[0])"
+)
+
+all_draws_long <- do.call(rbind, lapply(names(draws), function(g) {
+  do.call(rbind, lapply(parameters, function(par) {
+    data.frame(group = g, parameter = par,
+               value = draws[[g]][[par]])
+  }))
+}))
+all_draws_long$group <- factor(all_draws_long$group, levels = names(group_files))
+all_draws_long$parameter <- factor(all_draws_long$parameter, levels = parameters)
+
+reference_df <- data.frame(
+  parameter = factor(parameters, levels = parameters),
+  reference = unname(reference_values[parameters])
+)
+
+# All six posterior distributions: the original histogram plot, reorganised
+# as two rows to avoid tiny labels in a seven-across layout.
+p_all_distributions <- ggplot(all_draws_long,
+                              aes(x = value, fill = group, colour = group)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 55,
+                 position = "identity", alpha = .18, linewidth = .2) +
+  geom_vline(data = reference_df, aes(xintercept = reference),
+             inherit.aes = FALSE, colour = "#555555", linetype = "dashed") +
+  facet_wrap(~parameter, ncol = 3, scales = "free",
+             labeller = labeller(parameter =
+                                   as_labeller(parameter_plot_labels, label_parsed))) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  labs(x = "Group-level posterior parameter", y = "Posterior density") +
+  publication_theme(15) +
+  theme(legend.position = "bottom", legend.text = element_text(size = 12)) +
+  guides(fill = "none", colour = guide_legend(nrow = 2, byrow = TRUE))
+save_fig(p_all_distributions, "Supplement_all_six_posterior_distributions", 16, 10)
+
+# Four overlapping posterior density curves: alpha, beta, alpha0, beta0.
+four_params <- c("mu_alpha", "mu_beta", "mu_alpha0", "mu_beta0")
+four_draws <- all_draws_long[as.character(all_draws_long$parameter) %in% four_params, ]
+four_draws$parameter <- factor(as.character(four_draws$parameter), levels = four_params)
+four_refs <- reference_df[as.character(reference_df$parameter) %in% four_params, ]
+p_four_densities <- ggplot(four_draws,
+                           aes(x = value, colour = group, fill = group)) +
+  geom_density(alpha = .12, linewidth = .95, trim = TRUE) +
+  geom_vline(data = four_refs, aes(xintercept = reference),
+             inherit.aes = FALSE, colour = "#555555", linetype = "dashed") +
+  facet_wrap(~parameter, nrow = 1, scales = "free_x",
+             labeller = labeller(parameter =
+                                   as_labeller(parameter_plot_labels, label_parsed))) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  labs(x = "Group-level posterior parameter", y = "Posterior density") +
+  publication_theme(14.5) +
+  theme(legend.position = "bottom", legend.text = element_text(size = 12)) +
+  guides(fill = "none", colour = guide_legend(nrow = 2, byrow = TRUE))
+save_fig(p_four_densities, "Supplement_alpha_beta_alpha0_beta0_distributions", 18.5, 6.3)
+
+# All six parameter boxplots together, preserving the plots in the original
+# analysis, with full group names confined to the legend for legibility.
+p_all_boxes <- ggplot(all_draws_long, aes(x = group, y = value, fill = group)) +
+  geom_hline(data = reference_df, aes(yintercept = reference),
+             inherit.aes = FALSE, linetype = "dashed", colour = "#555555") +
+  geom_boxplot(width = .64, alpha = .85, outlier.shape = NA,
+               colour = "#323232", linewidth = .45) +
+  facet_wrap(~parameter, scales = "free_y", ncol = 3,
+             labeller = labeller(parameter =
+                                   as_labeller(parameter_plot_labels, label_parsed))) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_x_discrete(labels = function(x) as.character(x)) +
+  labs(x = "Experimental group", y = "Group-level posterior parameter") +
+  publication_theme(14.5) +
+  theme(legend.position = "bottom", legend.text = element_text(size = 12)) +
+  guides(fill = guide_legend(nrow = 2, byrow = TRUE))
+save_fig(p_all_boxes, "Supplement_all_six_parameter_boxplots", 16.0, 10.0)
+
+# The original delta/eta panel cannot include eta: the final instruction model
+# has six group parameters and does not estimate eta. Retain delta's density.
+p_delta_density <- ggplot(subset(all_draws_long, parameter == "mu_delta"),
+                          aes(x = value, colour = group, fill = group)) +
+  geom_density(alpha = .16, linewidth = 1.0, trim = TRUE) +
+  geom_vline(xintercept = reference_values[["mu_delta"]], linetype = "dashed",
+             colour = "#555555") +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  labs(x = expression("Belief updating (" * delta * ")"),
+       y = "Posterior density") +
+  publication_theme(15.5) +
+  theme(legend.position = "bottom") +
+  guides(fill = "none", colour = guide_legend(nrow = 2, byrow = TRUE))
+save_fig(p_delta_density, "Supplement_delta_posterior_density", 10, 7)
+
+p_lambda_density <- ggplot(subset(all_draws_long, parameter == "mu_lambda"),
+                           aes(x = value, colour = group, fill = group)) +
+  geom_density(alpha = .16, linewidth = 1.0, trim = TRUE) +
+  geom_vline(xintercept = reference_values[["mu_lambda"]], linetype = "dashed",
+             colour = "#555555") +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  labs(x = expression("Sequential weighting (" * lambda * ")"),
+       y = "Posterior density") +
+  publication_theme(15.5) +
+  theme(legend.position = "bottom") +
+  guides(fill = "none", colour = guide_legend(nrow = 2, byrow = TRUE))
+save_fig(p_lambda_density, "Supplement_lambda_posterior_density", 10, 7)
+
+# 9. OTHER SUPPLEMENTARY FIGURES --------------------------------------------
+# Prior curve: an isolated log-odds transformation, NOT the full choice model.
+prior <- curves[curves$kind == "prior", ]
+p_prior <- ggplot(prior, aes(x = x, y = mean, colour = group, fill = group,
+                             group = group)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", colour = "#444444") +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = .10, colour = NA) +
+  geom_line(linewidth = 1.05) +
+  scale_colour_manual(values = group_cols, labels = group_labels) +
+  scale_fill_manual(values = group_cols, labels = group_labels) +
+  scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 25)) +
+  scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25)) +
+  coord_fixed() +
+  labs(x = "Learned prior P(Blue) (%)",
+       y = "Transformed prior channel (%)") +
+  publication_theme(13.0) +
+  theme(legend.position = "bottom") +
+  guides(colour = guide_legend(nrow = 2, byrow = TRUE))
+save_fig(p_prior, "Supplement_prior_channel_transformation", 7.2, 6.6)
+
+# Posterior group estimates and 95% CrI for all six parameters.
+labels_all <- parameter_plot_labels
+all_summary <- posterior_summary
+all_summary$group <- factor(all_summary$group, levels = names(group_files))
+all_summary$parameter <- factor(all_summary$parameter, levels = parameters)
+all_refs <- data.frame(parameter = factor(parameters, levels = parameters),
+                       reference = unname(reference_values[parameters]))
+p_all <- ggplot(all_summary, aes(x = group, y = mean, colour = group)) +
+  geom_hline(data = all_refs, aes(yintercept = reference),
+             inherit.aes = FALSE, linetype = "dashed", colour = "#555555") +
+  geom_linerange(aes(ymin = lower, ymax = upper), linewidth = .75) +
+  geom_point(size = 2.5) +
+  facet_wrap(~parameter, scales = "free_y", ncol = 3,
+             labeller = labeller(parameter = as_labeller(labels_all, label_parsed))) +
+  scale_colour_manual(values = group_cols) +
+  labs(x = "Experimental group", y = "Posterior mean and 95% CrI") +
+  publication_theme(13.0)
+save_fig(p_all, "Supplement_all_six_parameter_intervals", 11.5, 7.2)
+
+# Between-group comparisons: use the original saved contrast table when
+# available; otherwise calculate differences from independent group posteriors.
+contrast_csv <- file.path(table_dir, "main_pairwise_statistics_full.csv")
+contrasts <- NULL
+if (file.exists(contrast_csv)) {
+  candidate <- read.csv(contrast_csv, stringsAsFactors = FALSE)
+  needed <- c("parameter", "group1", "group2", "mean", "lower",
+              "upper", "CrI_excludes_zero")
+  if (all(needed %in% names(candidate)) &&
+      all(as.character(candidate$parameter) %in% parameters) &&
+      all(as.character(candidate$group1) %in% names(group_files)) &&
+      all(as.character(candidate$group2) %in% names(group_files))) {
+    contrasts <- candidate
+  }
+}
+if (is.null(contrasts)) {
+  set.seed(4321L)
+  pairs <- combn(names(draws), 2, simplify = FALSE)
+  contrasts <- do.call(rbind, lapply(parameters, function(par) {
+    do.call(rbind, lapply(pairs, function(pair) {
+      x <- draws[[pair[1]]][[par]]
+      y <- draws[[pair[2]]][[par]]
+      n <- min(length(x), length(y), 4000L)
+      difference <- sample(x, n) - sample(y, n)
+      lo <- unname(quantile(difference, .025))
+      hi <- unname(quantile(difference, .975))
+      data.frame(parameter = par, group1 = pair[1], group2 = pair[2],
+                 mean = mean(difference), lower = lo, upper = hi,
+                 CrI_excludes_zero = (lo > 0 || hi < 0))
+    }))
+  }))
+}
+contrasts$parameter <- factor(as.character(contrasts$parameter),
+                              levels = parameters)
+contrasts$contrast <- paste(as.character(contrasts$group1),
+                            as.character(contrasts$group2), sep = " - ")
+
+# Show all differences as in the original analysis; 95% CrI excludes zero
+# are highlighted, with no claim of multiple-comparison correction.
+p_contrasts <- ggplot(contrasts,
+                      aes(x = mean, y = contrast)) +
+  geom_vline(xintercept = 0, linetype = "dashed", colour = "#555555") +
+  geom_segment(aes(x = lower, xend = upper, yend = contrast,
+                   colour = CrI_excludes_zero), linewidth = .72) +
+  geom_point(aes(colour = CrI_excludes_zero), size = 2.2) +
+  scale_colour_manual(values = c(`FALSE` = "#777777", `TRUE` = "#226C79"),
+                      breaks = c("FALSE", "TRUE"),
+                      labels = c("Includes zero", "Excludes zero")) +
+  facet_wrap(~parameter, scales = "free_x", ncol = 3,
+             labeller = labeller(parameter =
+                                   as_labeller(parameter_plot_labels, label_parsed))) +
+  labs(x = "Between-group posterior difference (mean and 95% CrI)",
+       y = "First group minus second group", colour = "95% CrI") +
+  publication_theme(14.5) +
+  theme(legend.position = "bottom", legend.text = element_text(size = 12))
+save_fig(p_contrasts, "Supplement_all_between_group_contrasts", 17, 11.5)
+
+sig_contrasts <- contrasts[contrasts$CrI_excludes_zero %in% TRUE, ]
+if (nrow(sig_contrasts)) {
+  p_credible <- ggplot(sig_contrasts, aes(x = mean, y = contrast)) +
+    geom_vline(xintercept = 0, linetype = "dashed", colour = "#555555") +
+    geom_segment(aes(x = lower, xend = upper, yend = contrast),
+                 linewidth = .75, colour = "#333333") +
+    geom_point(size = 2.35, colour = "#226C79") +
+    facet_wrap(~parameter, scales = "free_x", ncol = 3,
+               labeller = labeller(parameter =
+                                     as_labeller(parameter_plot_labels, label_parsed))) +
+    labs(x = "Posterior difference (mean and 95% CrI)",
+         y = "First group minus second group") +
+    publication_theme(14.5)
+  save_fig(p_credible, "Supplement_credible_group_contrasts", 16, 8)
+}
+
+# Figures are exported as PNGs only; RStudio previews are optional.
+message("\nAll PNG figures saved to:\n", normalizePath(figure_dir), "\n")
+
+
+
+
+
+
+
+
+
+
+# Open in RStudio and click Source. Results print in the Console and are also
+# returned as stan_check_results in the Environment. No packages are needed.
+# This reads EXISTING diagnostic reports: it does not refit or rerun PSIS-LOO.
+
+REPORTS_ROOT <- "/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/diagnostic_checks"
+RUN_DIR <- ""                       # Blank selects the newest check_* run.
+PRINT_MODEL_SOURCE <- TRUE          # Needed to review the reduced models.
+MAX_FLAGGED_ROWS <- 20L             # Full counts and CSV paths are always shown.
+
+print_stan_checks <- function(root = REPORTS_ROOT, run_dir = RUN_DIR,
+                              print_source = PRINT_MODEL_SOURCE,
+                              max_rows = MAX_FLAGGED_ROWS) {
+  if (!is.numeric(max_rows) || length(max_rows) != 1L || !is.finite(max_rows) ||
+      max_rows < 1 || max_rows != as.integer(max_rows))
+    stop("MAX_FLAGGED_ROWS must be a positive integer.")
+  if (!nzchar(run_dir)) {
+    candidates <- list.dirs(root, recursive = FALSE, full.names = TRUE)
+    candidates <- candidates[grepl("^check_[0-9]{8}_[0-9]{6}_[0-9]+$", basename(candidates))]
+    if (!length(candidates))
+      stop("No saved check_* runs found in:\n", root,
+           "\nSet REPORTS_ROOT to the folder printed by check_saved_stan_fits.R.")
+    run_dir <- sort(candidates, decreasing = TRUE)[1L]
+  }
+  if (!dir.exists(run_dir)) stop("Cannot read RUN_DIR: ", run_dir)
+  run_dir <- normalizePath(run_dir, mustWork = TRUE)
+  report_file <- file.path(run_dir, paste0("console_report_",
+                                           format(Sys.time(), "%Y%m%d_%H%M%S"), "_", Sys.getpid(), ".txt"))
+  if (file.exists(report_file)) report_file <- tempfile("console_report_", run_dir, ".txt")
+  if (!file.create(report_file)) stop("Cannot save the console report in: ", run_dir)
+  old_options <- options(width = 160, max.print = 100000)
+  on.exit(options(old_options), add = TRUE)
+  report <- character()
+  emit <- function(x = "") {
+    x <- as.character(x)
+    cat(paste(x, collapse = "\n"), "\n", sep = "")
+    cat(paste(x, collapse = "\n"), "\n", file = report_file, append = TRUE, sep = "")
+    report <<- c(report, x)
+  }
+  title <- function(x) emit(c("", paste0("===== ", x, " =====")))
+  show_table <- function(x, limit = Inf) {
+    if (is.null(x)) return(invisible(NULL))
+    if (!nrow(x)) { emit("(No rows.)"); return(invisible(NULL)) }
+    n <- nrow(x)
+    emit(capture.output(print(utils::head(x, min(n, limit)), row.names = FALSE, digits = 6)))
+    if (n > limit) emit(paste("Showing", limit, "of", n, "rows; the complete table remains in its CSV."))
+  }
+  read_table <- function(path, required = character()) {
+    if (!file.exists(path) || is.na(file.info(path)$size) || file.info(path)$size == 0) {
+      emit(paste("UNAVAILABLE:", path))
+      return(NULL)
+    }
+    tryCatch({
+      x <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
+      absent <- setdiff(required, names(x))
+      if (length(absent)) stop("Missing columns: ", paste(absent, collapse = ", "))
+      x
+    }, error = function(e) {
+      emit(paste("UNAVAILABLE:", path, "-", conditionMessage(e))); NULL
+    })
+  }
+  show_text <- function(path, pattern = NULL) {
+    if (!file.exists(path)) { emit(paste("UNAVAILABLE:", path)); return(invisible(NULL)) }
+    x <- tryCatch(readLines(path, warn = FALSE), error = function(e) character())
+    if (!length(x)) { emit(paste("UNAVAILABLE or empty:", path)); return(invisible(NULL)) }
+    if (!is.null(pattern)) {
+      x <- grep(pattern, x, value = TRUE, ignore.case = TRUE)
+      if (!length(x)) x <- "No fitting settings/version fields identified in saved metadata; do not infer them from checker versions."
+    }
+    emit(x)
+    invisible(x)
+  }
+  finite_stat <- function(x, fun) {
+    x <- x[is.finite(x)]
+    if (length(x)) fun(x) else NA_real_
+  }
+  title("BEGIN STAN CHECK RESULTS — COPY FROM HERE")
+  emit(c(paste("Report run:", run_dir), paste("Printed:", Sys.time()),
+         "These are saved results; no models or LOO calculations were rerun.",
+         "READ/REPORT_WRITTEN means output was produced, not that diagnostics passed.",
+         "Model and group labels are provisional hints until verified against saved source/data."))
+  title("RUN STATUS, WARNINGS AND ERRORS")
+  status <- read_table(file.path(run_dir, "check_status.csv"),
+                       c("file", "group", "model_hint", "stage", "status", "message"))
+  show_table(status)
+  if (is.null(status) || !nrow(status)) emit("RUN STATUS UNAVAILABLE: completeness cannot be established.")
+  if (!file.exists(file.path(run_dir, "scope.txt")))
+    emit("RUN MAY BE INCOMPLETE: scope.txt is absent. Let the original checker finish before using this report.")
+  folders <- list.dirs(run_dir, recursive = FALSE, full.names = TRUE)
+  folders <- sort(folders[grepl("^[0-9]{3,}_", basename(folders))])
+  if (!length(folders)) emit("No per-fit report folders found. Review the status/errors above.")
+  results <- list()
+  sources <- list()
+  
+  for (folder in folders) {
+    file <- sub("^[0-9]+_", "", basename(folder))
+    title(paste("FIT:", file))
+    emit(paste("Full output folder:", folder))
+    file_status <- if (!is.null(status)) status[status$file == file, , drop = FALSE] else NULL
+    if (!is.null(file_status) && nrow(file_status))
+      show_table(unique(file_status[, c("file", "group", "model_hint"), drop = FALSE]))
+    else emit("Fit-specific status unavailable; read the complete run status above.")
+    dat <- list()
+    title("Sampling settings")
+    dat$settings <- read_table(file.path(folder, "sampling_settings.csv"))
+    show_table(dat$settings)
+    title("R-hat and effective sample sizes")
+    dat$parameters <- read_table(file.path(folder, "parameter_diagnostics.csv"),
+                                 c("variable", "rhat", "ess_bulk", "ess_tail", "status", "ess_threshold"))
+    p <- dat$parameters
+    if (!is.null(p) && nrow(p)) {
+      fixed <- !is.na(p$status) & p$status == "FIXED_IN_SOURCE"
+      q <- p[!fixed, , drop = FALSE]
+      emit(paste("Quantities screened:", nrow(q), "| Fixed quantities excluded from this summary:", sum(fixed)))
+      show_table(data.frame(
+        max_finite_Rhat = finite_stat(q$rhat, max),
+        min_finite_bulk_ESS = finite_stat(q$ess_bulk, min),
+        min_finite_tail_ESS = finite_stat(q$ess_tail, min),
+        nonfinite_Rhat = sum(!is.finite(q$rhat)),
+        nonfinite_bulk_ESS = sum(!is.finite(q$ess_bulk)),
+        nonfinite_tail_ESS = sum(!is.finite(q$ess_tail)),
+        flagged_or_missing_status = sum(is.na(q$status) | q$status != "OK_SCREEN")))
+      emit(paste("Saved ESS threshold(s):", paste(unique(q$ess_threshold), collapse = ", ")))
+      flags <- q[is.na(q$status) | q$status != "OK_SCREEN", , drop = FALSE]
+      if (nrow(flags)) {
+        # Missing diagnostics first, then largest R-hat; preserve every flag in CSV.
+        flags <- flags[order(is.finite(flags$rhat), -flags$rhat, flags$ess_bulk, na.last = FALSE), ]
+        emit("Flagged quantities (complete list in parameter_diagnostics.csv):")
+        show_table(flags[, c("variable", "rhat", "ess_bulk", "ess_tail", "status")], max_rows)
+      } else emit("No parameter rows were flagged by the saved screening rules.")
+    } else emit("No parameter diagnostics available; this is not a passing result.")
+    title("Sampler diagnostics by chain")
+    dat$sampler <- read_table(file.path(folder, "sampler_diagnostics.csv"))
+    show_table(dat$sampler)
+    title("PSIS-LOO and Pareto k")
+    dat$loo <- read_table(file.path(folder, "loo_estimates.csv"))
+    dat$pareto_summary <- read_table(file.path(folder, "loo_diagnostic_summary.csv"))
+    dat$pareto_all <- read_table(file.path(folder, "pareto_k_all.csv"), c("pareto_k"))
+    show_table(dat$loo)
+    show_table(dat$pareto_summary)
+    if (!is.null(dat$pareto_all)) {
+      all_k <- dat$pareto_all$pareto_k
+      observed_k <- all_k[!is.na(all_k)]
+      show_table(data.frame(max_Pareto_k = if (length(observed_k)) max(observed_k) else NA_real_,
+                            infinite_k = sum(is.infinite(all_k)), missing_k = sum(is.na(all_k))))
+    }
+    dat$pareto_flags <- read_table(file.path(folder, "pareto_k_to_check.csv"), c("pareto_k"))
+    if (!is.null(dat$pareto_flags) && nrow(dat$pareto_flags)) {
+      # Keep Inf: it is a serious diagnostic problem, not a value to discard.
+      k <- dat$pareto_flags[order(dat$pareto_flags$pareto_k, decreasing = TRUE, na.last = FALSE), , drop = FALSE]
+      emit("Flagged observations (complete list in pareto_k_to_check.csv):")
+      show_table(k, max_rows)
+    } else if (!is.null(dat$pareto_flags)) {
+      emit("The saved flagged-observation table has no rows; interpret this only with a completed LOO stage and the summary above.")
+    }
+    title("Group posterior estimates")
+    dat$group_estimates <- read_table(file.path(folder, "group_posterior_summaries.csv"))
+    g <- dat$group_estimates
+    if (!is.null(g)) show_table(g[, setdiff(names(g), "quantity"), drop = FALSE])
+    emit("Mean and median above are posterior summaries of the named group quantities, not arithmetic participant averages.")
+    emit("Raw mu_pr values have not been relabelled or transformed by guessed parameter positions.")
+    title("Model code checks")
+    dat$model_audit <- read_table(file.path(folder, "model_code_audit.csv"), c("check", "status", "detail"))
+    if (!is.null(dat$model_audit))
+      for (j in seq_len(nrow(dat$model_audit)))
+        emit(paste(dat$model_audit$check[j], dat$model_audit$status[j], dat$model_audit$detail[j], sep = " | "))
+    title("Saved fitting metadata: settings/version fields")
+    show_text(file.path(folder, "saved_fit_metadata.txt"),
+              "stan_version|cmdstan_version|iter_warmup|iter_sampling|num_warmup|num_samples|num_chains|thin|save_warmup|adapt_delta|max_treedepth")
+    source_path <- file.path(folder, "saved_model.stan")
+    if (file.exists(source_path) && isTRUE(file.info(source_path)$size > 0)) {
+      hash <- unname(tools::md5sum(source_path))
+      if (!is.na(hash)) {
+        if (is.null(sources[[hash]])) sources[[hash]] <- list(path = source_path, fits = character())
+        sources[[hash]]$fits <- c(sources[[hash]]$fits, file)
+        emit(paste("Source identifier:", hash, "(source printed once below; see provenance in model audit)"))
+      }
+    } else emit("Model source unavailable; model descriptions cannot be verified from filenames.")
+    results[[file]] <- dat
+  }
+  title("HOW THE ORIGINAL ANALYSIS SUMMARISED ESTIMATES")
+  show_text(file.path(run_dir, "analysis_script_audit.txt"))
+  title("SOFTWARE VERSIONS FOR THE CHECKING RUN")
+  emit("These versions are from the checking environment. They are not proof of the original fitting versions.")
+  show_text(file.path(run_dir, "checker_software_versions.txt"))
+  if (print_source) {
+    title("MODEL SOURCE FOR REVIEW — EACH DISTINCT SOURCE ONCE")
+    if (!length(sources)) emit("No saved model source available.")
+    for (hash in names(sources)) {
+      title(paste("STAN SOURCE:", hash))
+      emit(c(paste("Fits using this source:", paste(sources[[hash]]$fits, collapse = ", ")),
+             "Check each fit's provenance above: external source is not proof of the fitted code."))
+      show_text(sources[[hash]]$path)
+    }
+  } else emit("Model source printing is disabled. Set PRINT_MODEL_SOURCE <- TRUE to include code for model-description review.")
+  title("SCOPE AND REMAINING CHECKS")
+  show_text(file.path(run_dir, "scope.txt"))
+  emit(c("Parameter recovery and posterior predictive checks remain deferred.",
+         "Do not rank models until model identities and the same observations in the same order are verified.",
+         "A missing or unfinished check is not a pass.",
+         paste("Complete copy of this console report:", report_file),
+         "===== END STAN CHECK RESULTS — COPY THROUGH HERE ====="))
+  invisible(list(run_dir = run_dir, report_file = report_file, status = status,
+                 fits = results, source_index = sources, report_lines = report))
+}
+
+# The returned tables are also available in RStudio's Environment.
+# Set options(paper_checks.print_source_only = TRUE) only for helper tests.
+if (!isTRUE(getOption("paper_checks.print_source_only")))
+  stan_check_results <- print_stan_checks()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# Check model-estimated base-rate beliefs (V_B) across all five groups.
+# Uses saved Stan fits: does NOT refit the model.
+# V_B[n,t] is the belief BEFORE feedback on trial t.
+
+library(cmdstanr)
+library(ggplot2)
+
+project <- path.expand('~/Documents/GitHub/reliable_info_bias')
+fits_dir <- file.path(project, 'stan/results/fits/exp11_unaware')
+output_dir <- file.path(project, 'stan/results/VB_checks')
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+# These filenames and column names follow the existing
+# ppc_learning_2channel_instr.R analysis script.
+groups <- data.frame(
+  group = c('Implicit Unaware', 'Implicit Aware', 'Explicit Undirected',
+            'Explicit True', 'Explicit Deceptive'),
+  fit_suffix = c('unaware_exp11', 'aware_exp11', 'aware_exp12',
+                 'truthful_exp13', 'deceptive_exp13'),
+  csv_file = c('DATA_Unaware_Exp11.csv', 'DATA_Aware_Exp11.csv',
+               'DATA_Aware_Exp12.csv', 'data_priorbelief_truthful_exp13.csv',
+               'data_priorbelief_deceptive_exp13.csv'),
+  prior_col = c('Prior_Belief', 'Prior_Belief', 'Prior_Belief',
+                'TruePrior', 'TruePrior'),
+  stringsAsFactors = FALSE
+)
+
+# Trial 1 is the starting belief. Include the final pre-feedback belief.
+trials <- c(1L, seq(10L, 240L, by = 10L))
+
+# Objective base-rate colour: Blue -> 1, Red -> 2.
+normalise_prior <- function(x) {
+  s <- tolower(trimws(as.character(x)))
+  out <- rep(NA_integer_, length(s))
+  out[s %in% c('1', 'blue', 'b', '65_blue', 'blueprior') |
+        grepl('blue', s, fixed = TRUE)] <- 1L
+  out[s %in% c('2', 'red', 'r', '65_red', 'redprior') |
+        grepl('red', s, fixed = TRUE)] <- 2L
+  out
+}
+
+summarise_draws <- function(x) {
+  c(mean = mean(x), low95 = unname(quantile(x, .025)),
+    high95 = unname(quantile(x, .975)))
+}
+
+all_summary <- list()
+all_participants <- list()
+
+for (g in seq_len(nrow(groups))) {
+  info <- groups[g, ]
+  cat('\nProcessing:', info$group, '\n')
+  
+  data_file <- file.path(project, 'data', info$csv_file)
+  fit_file <- file.path(fits_dir,
+                        paste0('learning_2channel_instr_',
+                               info$fit_suffix, '.rdata'))
+  if (!file.exists(data_file)) stop('Missing participant data: ', data_file)
+  if (!file.exists(fit_file)) stop('Missing fitted model: ', fit_file)
+  
+  d <- read.csv(data_file, check.names = FALSE, stringsAsFactors = FALSE)
+  needed <- c('ParticipantPrivateID', 'TrialNumber', info$prior_col)
+  if (!all(needed %in% names(d))) {
+    stop('Missing data columns: ', paste(setdiff(needed, names(d)), collapse = ', '))
+  }
+  
+  # IMPORTANT: Must match the participant ordering used in fitting.
+  # The existing PPC script uses first appearance in the original CSV.
+  subject_ids <- unique(as.character(d$ParticipantPrivateID))
+  N <- length(subject_ids)
+  prior <- vapply(subject_ids, function(id) {
+    u <- unique(normalise_prior(d[[info$prior_col]][
+      as.character(d$ParticipantPrivateID) == id]))
+    if (length(u) != 1L || is.na(u)) {
+      stop('Missing or inconsistent true base-rate colour for a participant in ', info$group)
+    }
+    u
+  }, integer(1))
+  
+  counts <- table(as.character(d$ParticipantPrivateID))
+  if (any(counts < 240L)) {
+    warning('Fewer than 240 data rows for some participants in ', info$group,
+            '. Confirm fitted trial indices before interpreting trial 240.')
+  }
+  
+  env <- new.env(parent = globalenv())
+  load(fit_file, envir = env)
+  if (!exists('fit', envir = env, inherits = FALSE)) {
+    stop('Expected an object named fit in: ', fit_file)
+  }
+  fit <- env$fit
+  
+  # Pull posterior draws of the modelled belief and the participant-level
+  # decision weights. Extract only every tenth trial to limit memory use.
+  vb_names <- unlist(lapply(trials, function(t) sprintf('V_B[%d,%d]', seq_len(N), t)))
+  a_names <- sprintf('params[%d,4]', seq_len(N)) # participant alpha0
+  b_names <- sprintf('params[%d,5]', seq_len(N)) # participant beta0
+  requested <- c(vb_names, a_names, b_names)
+  draws <- as.matrix(fit$draws(variables = requested, format = 'draws_matrix'))
+  missing <- setdiff(requested, colnames(draws))
+  if (length(missing)) {
+    stop('Missing stored draw variables: ', paste(head(missing, 10), collapse = ', '),
+         '. Check that CSV participant order/count matches this fitted model.')
+  }
+  
+  alpha0 <- draws[, a_names, drop = FALSE]
+  beta0 <- draws[, b_names, drop = FALSE]
+  red_prior <- which(prior == 2L)
+  group_rows <- list()
+  
+  for (t in trials) {
+    names_t <- sprintf('V_B[%d,%d]', seq_len(N), t)
+    vb_blue <- draws[, names_t, drop = FALSE]
+    if (any(!is.finite(vb_blue)) || any(vb_blue < 0 | vb_blue > 1)) {
+      stop('Invalid V_B values in ', info$group, ' on trial ', t)
+    }
+    
+    # Align beliefs with each participant's TRUE more-frequent colour.
+    learned <- vb_blue
+    if (length(red_prior)) learned[, red_prior] <- 1 - vb_blue[, red_prior]
+    
+    # Prior contribution expressed as probability, BEFORE sample evidence.
+    # Use matched posterior draws of each participant's alpha0 and beta0.
+    weighted_blue <- plogis(alpha0 * qlogis(pmin(pmax(vb_blue, .001), .999)) + beta0)
+    dim(weighted_blue) <- dim(vb_blue)
+    weighted <- weighted_blue
+    if (length(red_prior)) weighted[, red_prior] <- 1 - weighted_blue[, red_prior]
+    
+    for (measure in c('Learned V_B', 'Weighted prior')) {
+      x <- if (measure == 'Learned V_B') learned else weighted
+      s <- summarise_draws(rowMeans(x))  # posterior of group-average value
+      group_rows[[length(group_rows) + 1L]] <- data.frame(
+        group = info$group, n = N, trial = t, measure = measure,
+        mean = s['mean'], low95 = s['low95'], high95 = s['high95'],
+        participant_SD = sd(colMeans(x)), row.names = NULL
+      )
+    }
+    
+    if (t == 240L) {
+      all_participants[[g]] <- data.frame(
+        group = info$group,
+        subject_index = seq_len(N),
+        true_base_rate_colour = ifelse(prior == 1L, 'Blue', 'Red'),
+        VB_mean = colMeans(learned),
+        weighted_mean = colMeans(weighted),
+        row.names = NULL
+      )
+    }
+  }
+  
+  all_summary[[g]] <- do.call(rbind, group_rows)
+  cat('Participants:', N, '| Blue base rate:', sum(prior == 1L),
+      '| Red base rate:', sum(prior == 2L), '\n')
+  
+  rm(fit, env, draws, alpha0, beta0)
+  gc(verbose = FALSE)
+}
+
+summary <- do.call(rbind, all_summary)
+participant_summary <- do.call(rbind, all_participants)
+
+# Full tables and concise output for selected trials.
+write.csv(summary, file.path(output_dir, 'VB_group_trajectories.csv'), row.names = FALSE)
+write.csv(participant_summary,
+          file.path(output_dir, 'VB_participants_trial240.csv'), row.names = FALSE)
+
+selected <- subset(summary, trial %in% c(1, 40, 120, 240))
+selected$mean <- round(selected$mean, 3)
+selected$low95 <- round(selected$low95, 3)
+selected$high95 <- round(selected$high95, 3)
+selected$participant_SD <- round(selected$participant_SD, 3)
+print(selected[, c('group', 'trial', 'measure', 'n', 'mean', 'low95',
+                   'high95', 'participant_SD')], row.names = FALSE)
+
+p <- ggplot(summary,
+            aes(x = trial, y = mean, colour = measure, fill = measure)) +
+  geom_hline(yintercept = .65, linetype = 'dashed', linewidth = .45) +
+  geom_hline(yintercept = .50, linetype = 'dotted', linewidth = .45) +
+  geom_ribbon(aes(ymin = low95, ymax = high95), alpha = .14, colour = NA) +
+  geom_line(linewidth = 1) +
+  facet_wrap(~group, ncol = 2) +
+  scale_x_continuous(breaks = c(1, 40, 80, 120, 160, 200, 240)) +
+  scale_y_continuous(limits = c(0, 1)) +
+  labs(x = 'Trial (before feedback)',
+       y = 'Modelled probability of the TRUE base-rate colour',
+       colour = NULL, fill = NULL,
+       title = 'Learned base-rate beliefs and their decision weighting',
+       subtitle = 'Dashed = objective base rate (0.65); dotted = neutral (0.50); ribbons = 95% CrI of group mean') +
+  theme_classic(base_size = 14) +
+  theme(legend.position = 'bottom', strip.text = element_text(face = 'bold'))
+
+ggsave(file.path(output_dir, 'VB_all_five_groups.png'), p,
+       width = 12, height = 9, dpi = 300)
+
+cat('\nSaved outputs in:', output_dir, '\n')
+cat('NOTE: This uses the participant order in the original CSVs. Confirm that',
+    'the Stan data-building code used that same order.\n')
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# CHECK LEARNED V_B AND WEIGHTED PRIOR: FIVE GROUPS
+# Reads saved Stan fits, never refits, and fails if subject mapping cannot be verified.
+# Outputs use *_validated names to preserve prior exports.
+# V_B[n,t] is the model's pre-trial belief P(Blue), before feedback at t.
+
+library(cmdstanr)
+library(ggplot2)
+
+project <- path.expand('~/Documents/GitHub/reliable_info_bias')
+fits_dir <- file.path(project, 'stan/results/fits/exp11_unaware')
+output_dir <- file.path(project, 'stan/results/VB_checks')
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+groups <- data.frame(
+  group = c('Implicit Unaware', 'Implicit Aware', 'Explicit Undirected',
+            'Explicit True', 'Explicit Deceptive'),
+  fit_suffix = c('unaware_exp11', 'aware_exp11', 'aware_exp12',
+                 'truthful_exp13', 'deceptive_exp13'),
+  csv_file = c('DATA_Unaware_Exp11.csv', 'DATA_Aware_Exp11.csv',
+               'DATA_Aware_Exp12.csv', 'data_priorbelief_truthful_exp13.csv',
+               'data_priorbelief_deceptive_exp13.csv'),
+  prior_col = c('Prior_Belief', 'Prior_Belief', 'Prior_Belief',
+                'TruePrior', 'TruePrior'),
+  order_col = c('ResponseButtonOrder', 'ResponseButtonOrder',
+                'Manipulation_ResponseButtonOrder', 'ResponseButtonOrder',
+                'ResponseButtonOrder'),
+  stringsAsFactors = FALSE
+)
+trials <- sort(unique(c(1L, seq(10L, 240L, 10L))))
+
+normalise_prior <- function(x) {
+  s <- tolower(trimws(as.character(x)))
+  b <- s %in% c('1', 'blue', 'b', '65_blue', 'blueprior') |
+    grepl('blue', s, fixed = TRUE)
+  r <- s %in% c('2', 'red', 'r', '65_red', 'redprior') |
+    grepl('red', s, fixed = TRUE)
+  if (any((b & r) | (!b & !r))) {
+    stop('Unrecognised or ambiguous prior colour: ',
+         paste(unique(s[(b & r) | (!b & !r)]), collapse = ', '))
+  }
+  ifelse(b, 1L, 2L)
+}
+
+stats <- function(x) {
+  c(mean = mean(x), low95 = unname(quantile(x, .025)),
+    high95 = unname(quantile(x, .975)))
+}
+
+# In the source fitting script for Experiment 3, the participant IDs were
+# sorted before making Stan arrays, and "subjs" was saved with the fit.
+# Never silently assume that first appearance in a CSV is the Stan order.
+# When saved "subjs" is absent, use a unique exact match against the fitted
+# choice and feedback histories, if "data_list" was also saved.
+verify_fit_ids <- function(env, d, info) {
+  id <- as.character(d$ParticipantPrivateID)
+  ids_csv <- unique(id)
+  if (exists('data_list', envir = env, inherits = FALSE)) {
+    dl <- get('data_list', envir = env, inherits = FALSE)
+  } else {
+    dl <- NULL
+  }
+  if (exists('subjs', envir = env, inherits = FALSE)) {
+    ids_fit <- as.character(get('subjs', envir = env, inherits = FALSE))
+    cat('  Participant mapping: using subjs saved in the fitted model.\n')
+  } else {
+    if (is.null(dl) || !all(c('choice', 'feedback', 'Tsubj') %in% names(dl))) {
+      stop('Cannot verify participant ordering for ', info$group,
+           ': fit lacks saved subjs and data_list. ',
+           'Find the original fitting-data participant order rather than assuming CSV order.')
+    }
+    cat('  No saved subjs: recovering subject mapping from fitted choice/feedback histories.\n')
+    by_id <- split(d, id)
+    histories <- lapply(by_id, function(x) {
+      x <- x[order(as.numeric(as.character(x$TrialNumber))), , drop = FALSE]
+      order_button <- suppressWarnings(as.integer(as.character(x[[info$order_col]])))
+      response <- suppressWarnings(as.integer(as.character(x$Response)))
+      correct <- suppressWarnings(as.integer(as.character(x$CorrectResponse)))
+      if (anyNA(order_button) || anyNA(response) || anyNA(correct) ||
+          !all(order_button %in% 0:1) || !all(response %in% 0:1) ||
+          !all(correct %in% 0:1)) stop('Invalid response/button codes in ', info$group)
+      list(y = ifelse(response == order_button, 1L, 2L),
+           fb = as.integer(correct == order_button))
+    })
+    ids_fit <- character(nrow(dl$choice))
+    for (n in seq_along(ids_fit)) {
+      tcount <- as.integer(dl$Tsubj[n])
+      y <- as.integer(dl$choice[n, seq_len(tcount)])
+      fb <- as.integer(dl$feedback[n, seq_len(tcount)])
+      candidates <- names(histories)[vapply(histories, function(h) {
+        identical(as.integer(h$y), y) && identical(as.integer(h$fb), fb)
+      }, logical(1))]
+      if (length(candidates) != 1L)
+        stop('Participant ', n, ' in the fitted data has ', length(candidates),
+             ' exact CSV matches in ', info$group, '. Cannot verify mapping.')
+      ids_fit[n] <- candidates
+    }
+  }
+  if (anyNA(ids_fit) || anyDuplicated(ids_fit) ||
+      length(ids_fit) != length(ids_csv) || !setequal(ids_fit, ids_csv)) {
+    stop('The saved fitted subjects do not match the CSV participants for ', info$group)
+  }
+  # Additional fail-closed check: verify that the fitted likelihood really
+  # used these response and feedback sequences, when data_list is available.
+  if (!is.null(dl) && all(c('choice', 'feedback', 'Tsubj') %in% names(dl))) {
+    if (length(ids_fit) != nrow(dl$choice)) stop('Stan data N differs from CSV in ',info$group)
+    for (n in seq_along(ids_fit)) {
+      x <- d[id == ids_fit[n], , drop = FALSE]
+      x <- x[order(as.numeric(as.character(x$TrialNumber))), , drop = FALSE]
+      tcount <- as.integer(dl$Tsubj[n])
+      if (nrow(x) != tcount) stop('Different trial counts for fitted subject ',n,' in ',info$group)
+      button <- as.integer(as.character(x[[info$order_col]]))
+      response <- as.integer(as.character(x$Response))
+      correct <- as.integer(as.character(x$CorrectResponse))
+      y <- ifelse(response == button, 1L, 2L)
+      fb <- as.integer(correct == button)
+      if (anyNA(y) || anyNA(fb) ||
+          !identical(as.integer(y), as.integer(dl$choice[n, seq_len(tcount)])) ||
+          !identical(as.integer(fb), as.integer(dl$feedback[n, seq_len(tcount)]))) {
+        stop('Fitted choice/feedback mismatch for subject ',n,' in ',info$group,
+             '. STOP: do not interpret V_B until the fitted dataset is matched.')
+      }
+    }
+    cat('  Choice and feedback sequences match the saved Stan input.\n')
+  } else {
+    cat('  No saved Stan data_list: subject IDs verified, but fitted response histories unavailable.\n')
+  }
+  ids_fit
+}
+
+all_summary <- list()
+all_participants <- list()
+
+for (g in seq_len(nrow(groups))) {
+  info <- groups[g, ]
+  cat('\nProcessing: ', info$group, '\n', sep = '')
+  data_file <- file.path(project, 'data', info$csv_file)
+  fit_file <- file.path(fits_dir,
+                        paste0('learning_2channel_instr_', info$fit_suffix, '.rdata'))
+  if (!file.exists(data_file)) stop('Missing participant CSV: ', data_file)
+  if (!file.exists(fit_file)) stop('Missing fitted model: ', fit_file)
+  d <- read.csv(data_file, check.names = FALSE, stringsAsFactors = FALSE)
+  needed <- c('ParticipantPrivateID','TrialNumber',info$prior_col,
+              info$order_col,'Response','CorrectResponse')
+  if (!all(needed %in% names(d)))
+    stop('Missing CSV columns: ', paste(setdiff(needed,names(d)),collapse=', '))
+  if (anyNA(d$ParticipantPrivateID) || anyNA(d$TrialNumber) ||
+      anyDuplicated(d[c('ParticipantPrivateID','TrialNumber')]))
+    stop('Invalid or duplicate participant/trial records in ', info$group)
+  
+  env <- new.env(parent = globalenv())
+  load(fit_file, envir = env)
+  if (!exists('fit', envir = env, inherits = FALSE))
+    stop('No object fit in ', fit_file)
+  fit <- env$fit
+  subject_ids <- verify_fit_ids(env, d, info)
+  N <- length(subject_ids)
+  
+  prior <- vapply(subject_ids, function(id) {
+    values <- unique(normalise_prior(d[[info$prior_col]][
+      as.character(d$ParticipantPrivateID) == id]))
+    if (length(values) != 1L) stop('Inconsistent true base-rate colour: ',id)
+    values
+  }, integer(1))
+  if (any(table(as.character(d$ParticipantPrivateID)) != 240L)) {
+    stop('Expected exactly 240 trials per subject; fitted-data alignment requires review.')
+  }
+  
+  vnames <- unlist(lapply(trials, function(t)
+    sprintf('V_B[%d,%d]', seq_len(N),t)))
+  anames <- sprintf('params[%d,4]',seq_len(N))
+  bnames <- sprintf('params[%d,5]',seq_len(N))
+  requested <- c(vnames, anames, bnames)
+  draws <- tryCatch(as.matrix(fit$draws(variables=requested,
+                                        format='draws_matrix')),
+                    error=function(e) stop('Cannot extract posterior draws: ',conditionMessage(e)))
+  missing <- setdiff(requested,colnames(draws))
+  if(length(missing)) stop('Missing fitted variables: ',paste(head(missing,8),collapse=', '))
+  a <- draws[,anames,drop=FALSE]
+  b <- draws[,bnames,drop=FALSE]
+  red <- which(prior == 2L)
+  group_rows <- list()
+  
+  for(t in trials) {
+    names_t <- sprintf('V_B[%d,%d]',seq_len(N),t)
+    vb <- draws[,names_t,drop=FALSE]
+    if(any(!is.finite(vb)) || any(vb<0 | vb>1))
+      stop('Invalid V_B in ',info$group,' trial ',t)
+    learned <- vb
+    if(length(red)) learned[,red] <- 1-vb[,red]
+    weighted_blue <- plogis(a*qlogis(pmin(pmax(vb,0.001),0.999))+b)
+    weighted <- weighted_blue
+    if(length(red)) weighted[,red] <- 1-weighted_blue[,red]
+    
+    # Crucially: compute differences on the SAME posterior draws.
+    difference <- weighted-learned
+    for(measure in c('Learned V_B','Weighted prior','Weighted minus learned')) {
+      x <- if (measure == 'Learned V_B') learned else
+        if (measure == 'Weighted prior') weighted else difference
+      s <- stats(rowMeans(x))
+      group_rows[[length(group_rows)+1L]] <- data.frame(
+        group=info$group,n=N,trial=t,measure=measure,
+        mean=unname(s['mean']),low95=unname(s['low95']),
+        high95=unname(s['high95']),
+        participant_SD=sd(colMeans(x)),row.names=NULL
+      )
+    }
+    if(t==240L) {
+      all_participants[[g]] <- data.frame(
+        group=info$group,subject_index=seq_len(N),
+        true_base_rate_colour=ifelse(prior==1L,'Blue','Red'),
+        VB_mean=colMeans(learned),weighted_mean=colMeans(weighted),
+        difference_mean=colMeans(difference),row.names=NULL)
+    }
+  }
+  all_summary[[g]] <- do.call(rbind,group_rows)
+  cat('VERIFIED: ',N,' subjects; ',sum(prior==1L),' Blue base-rate; ',
+      sum(prior==2L),' Red base-rate.\n',sep='')
+  rm(env,fit,draws,a,b)
+  gc(verbose=FALSE)
+}
+
+summary <- do.call(rbind,all_summary)
+participants <- do.call(rbind,all_participants)
+write.csv(summary,file.path(output_dir,'VB_group_trajectories_validated.csv'),row.names=FALSE)
+write.csv(participants,file.path(output_dir,'VB_participants_trial240_validated.csv'),row.names=FALSE)
+selected <- subset(summary,trial %in% c(1,40,120,240))
+print(selected[,c('group','trial','measure','n','mean','low95','high95')],row.names=FALSE)
+
+p <- ggplot(subset(summary,measure %in% c('Learned V_B','Weighted prior')),
+            aes(x=trial,y=mean,colour=measure,fill=measure))+
+  geom_hline(yintercept=.65,linetype='dashed',linewidth=.45)+
+  geom_hline(yintercept=.50,linetype='dotted',linewidth=.45)+
+  geom_ribbon(aes(ymin=low95,ymax=high95),alpha=.14,colour=NA)+
+  geom_line(linewidth=1)+facet_wrap(~group,ncol=2)+
+  scale_x_continuous(breaks=c(1,40,80,120,160,200,240))+
+  scale_y_continuous(limits=c(0,1))+
+  labs(x='Trial (before feedback)',
+       y='Modelled probability of the TRUE base-rate colour',
+       colour=NULL,fill=NULL,
+       title='Learned base-rate beliefs and their decision weighting',
+       subtitle='Dashed = objective base rate (0.65); dotted = neutral (0.50); ribbons = 95% CrI of group mean')+
+  theme_classic(base_size=14)+
+  theme(legend.position='bottom',strip.text=element_text(face='bold'))
+ggsave(file.path(output_dir,'VB_all_five_groups_validated.png'),p,
+       width=12,height=9,dpi=300)
+cat('\nSaved VALIDATED results in: ',output_dir,'\n',sep='')
+

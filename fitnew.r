@@ -9,7 +9,7 @@ library(loo)
 ##################################################
 ## PREPARE THE DATA
 ##################################################
-load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_truthful_exp13.rdata")
+load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_deceptive_exp13.rdata")
 
 ## Response coding:
 ## If ResponseButtonOrder = 1: blue -> 1, red -> 0
@@ -188,19 +188,19 @@ dir.create("./results/loo/exp11_unaware/", recursive = TRUE, showWarnings = FALS
 
 save(
   fit,
-  file = "./results/fits/exp11_unaware/learning_truthful_exp13.rdata"
+  file = "./results/fits/exp11_unaware/learning_deceptive_exp13.rdata"
 )
 
 save(
   loo_result,
-  file = "./results/loo/exp11_unaware/learning_truthful_exp13.rdata"
+  file = "./results/loo/exp11_unaware/learning_deceptive_exp13.rdata"
 )
 
 cat("\nSaved fit to:\n")
-cat("./results/fits/exp11_unaware/learning_truthful_exp13.rdata\n")
+cat("./results/fits/exp11_unaware/learning_deceptive_exp13.rdata\n")
 
 cat("\nSaved LOO to:\n")
-cat("./results/loo/exp11_unaware/learning_truthful_exp13.rdata\n")
+cat("./results/loo/exp11_unaware/learning_deceptive_exp13.rdata\n")
 
 
 
@@ -236,10 +236,10 @@ library(loo)
 # "exp11_unaware", "exp11_aware", "exp12_undirected",
 # "exp13_truthful", "exp13_deceptive"
 
-group_name <- "exp13_deceptive"
-model_name <- "learning_2channel_instr"
+group_name <- "exp13_truthful"
+model_name <- "learning_2channels_instr_nobeta0"
 
-load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_deceptive_exp13.rdata")
+load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_truthful_exp13.rdata")
 
 ## Response coding:
 ## If ResponseButtonOrder = 1: blue -> 1, red -> 0
@@ -255,7 +255,7 @@ data <- data %>%
       ResponseButtonOrder == 1 & Response == 0 ~ 2,
       ResponseButtonOrder== 1 & Response == 1 ~ 1,
       ResponseButtonOrder == 0 & Response == 0 ~ 1,
-     ResponseButtonOrder == 0 & Response == 1 ~ 2,
+      ResponseButtonOrder == 0 & Response == 1 ~ 2,
       TRUE ~ NA_real_
     )
   ) %>%
