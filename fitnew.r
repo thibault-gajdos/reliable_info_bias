@@ -239,7 +239,7 @@ library(loo)
 group_name <- "exp13_truthful"
 model_name <- "learning_2channel_instr_disc"
 
-load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_truthful_exp13.rdata")
+load("data/data_priorbelief_truthful_exp13.rdata")
 
 ## Response coding:
 ## If ResponseButtonOrder = 1: blue -> 1, red -> 0
@@ -439,10 +439,8 @@ data_list <- list(
 ## FIT THE MODEL
 ##################################################
 
-setwd("/Users/bty615/Documents/GitHub/reliable_info_bias/stan")
-
 model <- cmdstan_model(
-  stan_file = paste0("./", model_name, ".stan"),
+  stan_file = paste0("stan/", model_name, ".stan"),
   force_recompile = TRUE,
   cpp_options = list(
     stan_opencl = FALSE,
@@ -480,8 +478,8 @@ print(loo_result)
 ## SAVE RESULTS
 ##################################################
 
-fit_dir <- file.path("./results/fits", group_name)
-loo_dir <- file.path("./results/loo", group_name)
+fit_dir <- file.path("stan/results/fits", group_name)
+loo_dir <- file.path("stan/results/loo", group_name)
 
 dir.create(fit_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(loo_dir, recursive = TRUE, showWarnings = FALSE)
