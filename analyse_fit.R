@@ -33,6 +33,8 @@ choice <- data_list$choice     # 1 = Blue, 2 = Red
 feedback <- data_list$feedback # 1 = Blue correct, 0 = Red correct
 
 par_names <- c("alpha", "beta", "lambda", "alpha0", "beta0", "delta")
+## Group-level instruction parameters, when the model estimates them
+group_pars <- intersect(c("rho", "delta_I"), fit$metadata()$stan_variables)
 report <- file.path(out_dir, "report.txt")
 sink(report, split = TRUE)
 cat("Fit:", fit_file, "\n")
@@ -57,9 +59,9 @@ cat("Mean leapfrog steps by chain:",
 ##################################################
 
 cat("== 2. Convergence (mu_pr, sigma_pr, params)\n")
-conv <- fit$summary(c("mu_pr", "sigma_pr", "params"),
+conv <- fit$summary(c("mu_pr", "sigma_pr", group_pars, "params"),
                     "rhat", "ess_bulk", "ess_tail") %>%
-  filter(!grepl(",7\\]", variable))  # column 7 of params is the fixed rho
+  filter(!grepl(",7\\]", variable))  # column 7 of params repeats rho (fixed or group level)
 write_csv(conv, file.path(out_dir, "convergence.csv"))
 cat("max Rhat:", round(max(conv$rhat, na.rm = TRUE), 4),
     " min ESS bulk:", round(min(conv$ess_bulk, na.rm = TRUE)),
@@ -75,7 +77,7 @@ cat("\n")
 
 cat("== 3. Population medians and standard deviations\n")
 mu_vars <- c("mu_alpha", "mu_beta", "mu_lambda", "mu_alpha0", "mu_beta0", "mu_delta")
-grp <- fit$summary(c(mu_vars, "sigma_pr"),
+grp <- fit$summary(c(mu_vars, group_pars, "sigma_pr"),
                    median = median,
                    q2.5 = ~unname(quantile(.x, 0.025)),
                    q97.5 = ~unname(quantile(.x, 0.975)))
@@ -167,11 +169,11 @@ ggsave(file.path(out_dir, "within_subject_correlations.png"), p_cor, width = 9, 
 
 np <- nuts_params(fit)
 png(file.path(out_dir, "pairs_group.png"), width = 1200, height = 1200, res = 150)
-print(mcmc_pairs(fit$draws(c("mu_alpha0", "mu_beta0", "mu_delta")), np = np,
+print(mcmc_pairs(fit$draws(c("mu_alpha0", "mu_beta0", "mu_delta", group_pars)), np = np,
                  off_diag_args = list(size = 0.5, alpha = 0.3)))
 invisible(dev.off())
 png(file.path(out_dir, "pairs_group_unconstrained.png"), width = 1200, height = 1200, res = 150)
-print(mcmc_pairs(fit$draws(c("mu_pr[4]", "mu_pr[5]", "mu_pr[6]")), np = np,
+print(mcmc_pairs(fit$draws(c("mu_pr[4]", "mu_pr[5]", "mu_pr[6]", group_pars)), np = np,
                  off_diag_args = list(size = 0.5, alpha = 0.3)))
 invisible(dev.off())
 
