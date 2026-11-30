@@ -237,7 +237,7 @@ library(loo)
 # "exp13_truthful", "exp13_deceptive"
 
 group_name <- "exp13_truthful"
-model_name <- "learning_2channels_instr_nobeta0"
+model_name <- "learning_2channel_instr_disc"
 
 load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_truthful_exp13.rdata")
 
