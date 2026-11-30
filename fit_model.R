@@ -33,6 +33,9 @@ data_files <- c(
 )
 stopifnot(group_name %in% names(data_files))
 load(data_files[[group_name]])
+if (!"ResponseButtonOrder" %in% names(data)) {
+  data <- data %>% rename(ResponseButtonOrder = Manipulation_ResponseButtonOrder)
+}
 
 ## Response coding:
 ## If ResponseButtonOrder = 1: blue -> 1, red -> 0
