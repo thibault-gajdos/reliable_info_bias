@@ -232,16 +232,29 @@ p_block <- ggplot(ppc_block, aes(block)) +
   theme_bw()
 ggsave(file.path(out_dir, "ppc_reference_colour_by_block.png"), p_block, width = 6, height = 4, dpi = 150)
 
-## 7b. Dependence on the previous feedback:
-## P(choice = Blue | previous feedback Blue) - P(choice = Blue | previous feedback Red)
+## 7b. Dependence on the previous feedback, within subject:
+## for each subject, P(choice = Blue | previous feedback Blue) - P(choice = Blue | previous feedback Red),
+## then averaged over subjects. Computing it within subject removes the between-subject
+## association between the base-rate colour and the choices.
 prev <- idx %>% filter(t >= 2) %>%
   mutate(prev_fb = feedback[cbind(n, t - 1)],
          obs_blue = as.integer(choice[cbind(n, t)] == 1))
 Yb <- (yp[, prev$col] == 1) * 1
-j1 <- which(prev$prev_fb == 1); j0 <- which(prev$prev_fb == 0)
-pred_hist <- rowMeans(Yb[, j1]) - rowMeans(Yb[, j0])
-obs_hist <- mean(prev$obs_blue[j1]) - mean(prev$obs_blue[j0])
-cat("\n== 7b. Effect of the previous feedback on choosing Blue\n")
+subj_ok <- prev %>% group_by(n) %>%
+  summarise(ok = any(prev_fb == 1) & any(prev_fb == 0), .groups = "drop") %>%
+  filter(ok) %>% pull(n)
+obs_s <- sapply(subj_ok, function(s) {
+  j1 <- which(prev$n == s & prev$prev_fb == 1); j0 <- which(prev$n == s & prev$prev_fb == 0)
+  mean(prev$obs_blue[j1]) - mean(prev$obs_blue[j0])
+})
+pred_s <- sapply(subj_ok, function(s) {
+  j1 <- which(prev$n == s & prev$prev_fb == 1); j0 <- which(prev$n == s & prev$prev_fb == 0)
+  rowMeans(Yb[, j1, drop = FALSE]) - rowMeans(Yb[, j0, drop = FALSE])
+})
+obs_hist <- mean(obs_s)
+pred_hist <- rowMeans(pred_s)
+cat("\n== 7b. Effect of the previous feedback on choosing Blue (within subject, mean over",
+    length(subj_ok), "subjects)\n")
 cat("observed:", round(obs_hist, 3),
     " predicted median:", round(median(pred_hist), 3),
     " 95%:", round(quantile(pred_hist, c(0.025, 0.975)), 3),
@@ -249,7 +262,7 @@ cat("observed:", round(obs_hist, 3),
 p_hist <- ggplot(tibble(d = pred_hist), aes(d)) +
   geom_histogram(bins = 40, fill = "grey70") +
   geom_vline(xintercept = obs_hist, linewidth = 1) +
-  labs(x = "P(Blue | previous feedback Blue) - P(Blue | previous feedback Red)",
+  labs(x = "Within-subject P(Blue | prev. Blue) - P(Blue | prev. Red), mean over subjects",
        y = "Draws", title = "Previous-feedback effect: predicted (histogram), observed (line)") +
   theme_bw()
 ggsave(file.path(out_dir, "ppc_previous_feedback.png"), p_hist, width = 6, height = 4, dpi = 150)
