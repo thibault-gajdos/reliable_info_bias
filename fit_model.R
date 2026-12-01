@@ -5,6 +5,8 @@
 ## Joint model of Experiment 13 (True and Deceptive together):
 ##   Rscript fit_model.R exp13_joint exp13_joint <variant>
 ## with <variant> in J0, J1, J2, J3, J4 (default J1); see variants below.
+## Optional fourth argument: adapt_delta of the sampler (default 0.9), e.g.
+##   Rscript fit_model.R exp13_joint exp13_joint J0 0.95
 
 # rm(list = ls(all = TRUE))
 
@@ -27,6 +29,7 @@ args <- commandArgs(trailingOnly = TRUE)
 group_name <- if (length(args) >= 1) args[1] else "exp13_truthful"
 model_name <- if (length(args) >= 2) args[2] else "learning_2channel_instr_disc"
 variant    <- if (length(args) >= 3) args[3] else "J1"  # joint model only
+adapt_delta <- if (length(args) >= 4) as.numeric(args[4]) else 0.9
 
 data_files <- c(
   exp11_unaware    = "data/data_priorbelief_unaware_exp11.rdata",
@@ -297,7 +300,7 @@ fit <- model$sample(
   iter_warmup = 2000,
   iter_sampling = 1000,
   max_treedepth = 12,
-  adapt_delta = 0.9,
+  adapt_delta = adapt_delta,
   save_warmup = FALSE
 )
 
