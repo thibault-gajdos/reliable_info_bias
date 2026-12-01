@@ -331,6 +331,66 @@ cat("\n== 7c. Accuracy: subjects outside the 95% predictive interval:",
     sum(ppc_acc$observed < ppc_acc$pred_q2.5 | ppc_acc$observed > ppc_acc$pred_q97.5),
     "of", N, "\n")
 
+## 7d. Early dynamics: choices of the reference colour in bins of 10 trials
+## over the first 80 trials, observed vs predicted. A bias towards the
+## reference colour that builds up over trials gives observed values closer
+## to 0.5 than predicted in the first bins. For the joint model, the same for
+## the difference True - Deceptive.
+bin_len <- 10
+n_early <- 80
+early <- idx %>% mutate(j = row_number()) %>% filter(t <= n_early) %>%
+  mutate(bin = ceiling(t / bin_len))
+bins <- sort(unique(early$bin))
+## Observed proportion and predicted proportions (one per draw) for a set of trials
+rate <- function(j) list(obs = mean(idx$obs_ref[j]), pred = rowMeans(Y_ref[, j, drop = FALSE]))
+summ <- function(label, period, r) tibble(
+  group = label, period = period, observed = r$obs,
+  pred_median = median(r$pred), pred_q2.5 = unname(quantile(r$pred, 0.025)),
+  pred_q97.5 = unname(quantile(r$pred, 0.975)), ppp = mean(r$pred >= r$obs))
+rate_diff <- function(a, b) list(obs = a$obs - b$obs, pred = a$pred - b$pred)
+
+rates_bin <- map(set_names(grp_levels), function(g) map(bins, function(b)
+  rate(early$j[early$bin == b & sub_grp[early$n] == g])))
+ppc_early <- map_dfr(grp_levels, function(g) map_dfr(seq_along(bins), function(k)
+  summ(g, sprintf("%d-%d", (bins[k] - 1) * bin_len + 1, bins[k] * bin_len),
+       rates_bin[[g]][[k]])))
+if (joint) {
+  ppc_early <- bind_rows(ppc_early, map_dfr(seq_along(bins), function(k)
+    summ("True - Deceptive", sprintf("%d-%d", (bins[k] - 1) * bin_len + 1, bins[k] * bin_len),
+         rate_diff(rates_bin[["True"]][[k]], rates_bin[["Deceptive"]][[k]]))))
+}
+cat("\n== 7d. Choices of the reference colour in the first", n_early, "trials, by bins of",
+    bin_len, "trials (ppp = P(predicted >= observed))\n")
+print(ppc_early, n = Inf)
+write_csv(ppc_early, file.path(out_dir, "ppc_reference_colour_early.csv"))
+
+## Summary: change between the first 20 trials and trials 41 to the end
+rate_early <- function(g) rate(which(idx$t <= 20 & sub_grp[idx$n] == g))
+rate_late <- function(g) rate(which(idx$t > 40 & sub_grp[idx$n] == g))
+change <- map(set_names(grp_levels), function(g) rate_diff(rate_late(g), rate_early(g)))
+ppc_change <- map_dfr(grp_levels, function(g) summ(g, "(41-end) - (1-20)", change[[g]]))
+if (joint) {
+  ppc_change <- bind_rows(ppc_change, summ("True - Deceptive", "(41-end) - (1-20)",
+                                           rate_diff(change[["True"]], change[["Deceptive"]])))
+}
+cat("\n== 7d (summary). Change in the choices of the reference colour, trials 41-end minus trials 1-20\n")
+print(ppc_change)
+write_csv(ppc_change, file.path(out_dir, "ppc_reference_colour_change.csv"))
+
+p_early <- ppc_early %>%
+  mutate(period = factor(period, levels = unique(period))) %>%
+  ggplot(aes(period, group = 1)) +
+  geom_ribbon(aes(ymin = pred_q2.5, ymax = pred_q97.5), fill = "grey80") +
+  geom_line(aes(y = pred_median), colour = "grey30") +
+  geom_point(aes(y = observed), size = 2) +
+  facet_wrap(~ group, scales = "free_y") +
+  labs(x = "Trials", y = "Proportion of choices of the reference colour",
+       title = "First trials: observed (points), predicted (median, 95% band)") +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+ggsave(file.path(out_dir, "ppc_reference_colour_early.png"), p_early,
+       width = 4 + 3 * length(unique(ppc_early$group)), height = 4, dpi = 150)
+
 ##################################################
 ## 8. SUBJECTIVE PROBABILITY OF THE REFERENCE COLOUR
 ##################################################
