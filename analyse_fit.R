@@ -32,9 +32,24 @@ instr  <- data_list$instr
 choice <- data_list$choice     # 1 = Blue, 2 = Red
 feedback <- data_list$feedback # 1 = Blue correct, 0 = Red correct
 
-par_names <- c("alpha", "beta", "lambda", "alpha0", "beta0", "delta")
+## Subject parameters, in the order of the columns of params
+## (four columns: model without learning, alpha0 = 0)
+n_par <- fit$metadata()$stan_variable_sizes$params[2]
+par_names <- if (n_par == 4) c("alpha", "beta", "lambda", "beta0") else
+  c("alpha", "beta", "lambda", "alpha0", "beta0", "delta")
+has <- function(p) p %in% par_names
+k_of <- function(p) match(p, par_names)
+base_pars <- intersect(c("alpha0", "beta0", "delta"), par_names)  # base-rate channel
 ## Group-level instruction parameters, when the model estimates them
 group_pars <- intersect(c("rho", "delta_I"), fit$metadata()$stan_variables)
+## Joint model of Experiment 13: True and Deceptive subjects in one fit
+joint <- "mu_T_alpha" %in% fit$metadata()$stan_variables
+sub_grp <- if (joint) ifelse(data_list$D == 1, "Deceptive", "True") else rep(group_name, N)
+grp_levels <- unique(sub_grp)
+on <- if (joint) which(data_list$offset_on == 1) else integer(0)  # parameters with a group difference
+## Estimated subject parameters (alpha0 is fixed at 0 in variant J3)
+est_pars <- if (joint && data_list$alpha0_zero == 1) setdiff(par_names, "alpha0") else par_names
+base_pars <- intersect(base_pars, est_pars)
 report <- file.path(out_dir, "report.txt")
 sink(report, split = TRUE)
 cat("Fit:", fit_file, "\n")
@@ -59,7 +74,7 @@ cat("Mean leapfrog steps by chain:",
 ##################################################
 
 cat("== 2. Convergence (mu_pr, sigma_pr, params)\n")
-conv <- fit$summary(c("mu_pr", "sigma_pr", group_pars, "params"),
+conv <- fit$summary(c("mu_pr", if (joint) "gamma", "sigma_pr", group_pars, "params"),
                     "rhat", "ess_bulk", "ess_tail") %>%
   filter(!grepl(",7\\]", variable))  # column 7 of params repeats rho (fixed or group level)
 write_csv(conv, file.path(out_dir, "convergence.csv"))
@@ -76,20 +91,33 @@ cat("\n")
 ##################################################
 
 cat("== 3. Population medians and standard deviations\n")
-mu_vars <- c("mu_alpha", "mu_beta", "mu_lambda", "mu_alpha0", "mu_beta0", "mu_delta")
-grp <- fit$summary(c(mu_vars, group_pars, "sigma_pr"),
+mu_vars <- if (joint) c(paste0("mu_T_", est_pars), paste0("mu_D_", est_pars)) else paste0("mu_", par_names)
+gamma_vars <- sprintf("gamma_eff[%d]", on)
+grp <- fit$summary(c(mu_vars, gamma_vars, group_pars, "sigma_pr"),
                    median = median,
                    q2.5 = ~unname(quantile(.x, 0.025)),
                    q97.5 = ~unname(quantile(.x, 0.975)))
-mu_d <- as_draws_df(fit$draws(c("mu_alpha", "mu_alpha0")))
-ratio_med <- mu_d$mu_alpha0 / mu_d$mu_alpha
-grp <- bind_rows(grp, tibble(variable = "mu_alpha0 / mu_alpha",
-                             median = median(ratio_med),
-                             q2.5 = unname(quantile(ratio_med, 0.025)),
-                             q97.5 = unname(quantile(ratio_med, 0.975))))
+if ("alpha0" %in% est_pars) {
+  prefixes <- if (joint) c("mu_T_", "mu_D_") else "mu_"
+  for (pf in prefixes) {
+    mu_d <- as_draws_df(fit$draws(paste0(pf, c("alpha", "alpha0"))))
+    ratio_med <- mu_d[[paste0(pf, "alpha0")]] / mu_d[[paste0(pf, "alpha")]]
+    grp <- bind_rows(grp, tibble(variable = paste0(pf, "alpha0 / ", pf, "alpha"),
+                                 median = median(ratio_med),
+                                 q2.5 = unname(quantile(ratio_med, 0.025)),
+                                 q97.5 = unname(quantile(ratio_med, 0.975))))
+  }
+}
 print(grp, n = 30)
 write_csv(grp, file.path(out_dir, "group_summary.csv"))
-cat("sigma_pr[k] is on the unconstrained scale; k follows", paste(par_names, collapse = ", "), "\n\n")
+cat("sigma_pr[k] is on the unconstrained scale; k follows", paste(par_names, collapse = ", "), "\n")
+if (joint) {
+  cat("gamma_eff[k]: Deceptive - True on the unconstrained scale (exp(gamma) is a ratio of medians for alpha and alpha0)\n")
+  g_d <- as_draws_df(fit$draws(gamma_vars))
+  for (v in gamma_vars) cat(v, "(", par_names[as.integer(str_match(v, "\\[(\\d+)\\]")[, 2])], "): P(gamma < 0) =",
+                            round(mean(g_d[[v]] < 0), 3), "\n")
+}
+cat("\n")
 
 ##################################################
 ## 4. SUBJECT-LEVEL PARAMETERS
@@ -100,21 +128,22 @@ col_of <- function(n, k) sprintf("params[%d,%d]", n, k)
 get_par <- function(n, k) as.numeric(pd[, col_of(n, k)])
 
 subj_tab <- map_dfr(1:N, function(n) {
-  vals <- map(1:6, ~ get_par(n, .x))
-  ratio <- vals[[4]] / vals[[1]]
+  vals <- map(k_of(est_pars), ~ get_par(n, .x))
+  names(vals) <- est_pars
+  if ("alpha0" %in% est_pars) vals[["alpha0/alpha"]] <- vals$alpha0 / vals$alpha
   tibble(
-    subject = n, id = subjs[n], instr = instr[n],
-    parameter = c(par_names, "alpha0/alpha"),
-    median = c(map_dbl(vals, median), median(ratio)),
-    q2.5 = c(map_dbl(vals, ~ quantile(.x, 0.025)), quantile(ratio, 0.025)),
-    q97.5 = c(map_dbl(vals, ~ quantile(.x, 0.975)), quantile(ratio, 0.975))
+    subject = n, id = subjs[n], group = sub_grp[n], instr = instr[n],
+    parameter = names(vals),
+    median = map_dbl(vals, median),
+    q2.5 = map_dbl(vals, ~ unname(quantile(.x, 0.025))),
+    q97.5 = map_dbl(vals, ~ unname(quantile(.x, 0.975)))
   )
 })
 write_csv(subj_tab, file.path(out_dir, "subject_parameters.csv"))
 
 p_subj <- subj_tab %>%
-  mutate(parameter = factor(parameter, levels = c(par_names, "alpha0/alpha"))) %>%
-  ggplot(aes(x = median, y = factor(subject))) +
+  mutate(parameter = factor(parameter, levels = unique(parameter))) %>%
+  ggplot(aes(x = median, y = factor(subject), colour = group)) +
   geom_pointrange(aes(xmin = q2.5, xmax = q97.5), size = 0.2) +
   facet_wrap(~ parameter, scales = "free_x", nrow = 1) +
   labs(x = "Posterior median and 95% interval", y = "Subject") +
@@ -123,15 +152,17 @@ ggsave(file.path(out_dir, "subject_parameters.png"), p_subj, width = 14, height 
 
 ## Posterior mass close to the bounds of the transformations
 cat("== 4. Posterior mass close to the bounds (subjects with mass > 0.25)\n")
-bounds <- map_dfr(1:N, function(n) tibble(
-  subject = n,
-  `P(alpha > 5.7)`   = mean(get_par(n, 1) > 5.7),
-  `P(alpha0 > 5.7)`  = mean(get_par(n, 4) > 5.7),
-  `P(alpha0 < 0.05)` = mean(get_par(n, 4) < 0.05),
-  `P(delta > 0.99)`  = mean(get_par(n, 6) > 0.99),
-  `P(delta < 0.05)`  = mean(get_par(n, 6) < 0.05),
-  `P(lambda > 0.95)` = mean(get_par(n, 3) > 0.95)
-))
+bounds <- map_dfr(1:N, function(n) {
+  b <- tibble(subject = n, `P(lambda > 0.95)` = mean(get_par(n, k_of("lambda")) > 0.95))
+  if ("alpha0" %in% est_pars) {
+    b$`P(alpha0 < 0.05)` <- mean(get_par(n, k_of("alpha0")) < 0.05)
+  }
+  if (has("delta")) {
+    b$`P(delta > 0.99)` <- mean(get_par(n, k_of("delta")) > 0.99)
+    b$`P(delta < 0.05)` <- mean(get_par(n, k_of("delta")) < 0.05)
+  }
+  b
+})
 write_csv(bounds, file.path(out_dir, "bounds.csv"))
 print(bounds %>% filter(if_any(-subject, ~ .x > 0.25)), n = N, width = Inf)
 cat("\n")
@@ -140,48 +171,54 @@ cat("\n")
 ## 5. WITHIN-SUBJECT POSTERIOR CORRELATIONS
 ##################################################
 
-cat("== 5. Within-subject posterior correlations (alpha0, beta0, delta)\n")
-cors <- map_dfr(1:N, function(n) {
-  a0 <- get_par(n, 4); b0 <- get_par(n, 5); d <- get_par(n, 6)
-  tibble(subject = n, instr = instr[n],
-         a0_b0 = cor(a0, b0), a0_delta = cor(a0, d), b0_delta = cor(b0, d))
-})
-write_csv(cors, file.path(out_dir, "within_subject_correlations.csv"))
-print(summary(cors[, c("a0_b0", "a0_delta", "b0_delta")]))
-cat("Subjects with |r| > 0.7:\n")
-print(cors %>% filter(abs(a0_b0) > 0.7 | abs(a0_delta) > 0.7 | abs(b0_delta) > 0.7), n = N)
-cat("\n")
+cat("== 5. Within-subject posterior correlations (", paste(base_pars, collapse = ", "), ")\n")
+pairs_bc <- if (length(base_pars) >= 2) combn(base_pars, 2, simplify = FALSE) else list()
+if (length(pairs_bc) > 0) {
+  pair_names <- map_chr(pairs_bc, ~ paste(.x, collapse = "_"))
+  cors <- map_dfr(1:N, function(n) {
+    r <- map_dbl(pairs_bc, ~ cor(get_par(n, k_of(.x[1])), get_par(n, k_of(.x[2]))))
+    names(r) <- pair_names
+    bind_cols(tibble(subject = n, group = sub_grp[n], instr = instr[n]), as_tibble_row(r))
+  })
+  write_csv(cors, file.path(out_dir, "within_subject_correlations.csv"))
+  print(summary(cors[, pair_names]))
+  cat("Subjects with |r| > 0.7:\n")
+  print(cors %>% filter(if_any(all_of(pair_names), ~ abs(.x) > 0.7)), n = N)
+  cat("\n")
 
-p_cor <- cors %>%
-  pivot_longer(c(a0_b0, a0_delta, b0_delta), names_to = "pair", values_to = "r") %>%
-  ggplot(aes(r)) +
-  geom_histogram(binwidth = 0.1, boundary = 0) +
-  geom_vline(xintercept = 0, linetype = 2) +
-  facet_wrap(~ pair) +
-  coord_cartesian(xlim = c(-1, 1)) +
-  labs(x = "Within-subject posterior correlation", y = "Number of subjects") +
-  theme_bw()
-ggsave(file.path(out_dir, "within_subject_correlations.png"), p_cor, width = 9, height = 3.5, dpi = 150)
+  p_cor <- cors %>%
+    pivot_longer(all_of(pair_names), names_to = "pair", values_to = "r") %>%
+    ggplot(aes(r)) +
+    geom_histogram(binwidth = 0.1, boundary = 0) +
+    geom_vline(xintercept = 0, linetype = 2) +
+    facet_wrap(~ pair) +
+    coord_cartesian(xlim = c(-1, 1)) +
+    labs(x = "Within-subject posterior correlation", y = "Number of subjects") +
+    theme_bw()
+  ggsave(file.path(out_dir, "within_subject_correlations.png"), p_cor, width = 9, height = 3.5, dpi = 150)
+} else {
+  cat("Fewer than two base-rate parameters: no correlation computed.\n\n")
+}
 
 ##################################################
 ## 6. PAIRS PLOTS
 ##################################################
 
 np <- nuts_params(fit)
-png(file.path(out_dir, "pairs_group.png"), width = 1200, height = 1200, res = 150)
-print(mcmc_pairs(fit$draws(c("mu_alpha0", "mu_beta0", "mu_delta", group_pars)), np = np,
+png(file.path(out_dir, "pairs_group.png"), width = 1800, height = 1800, res = 150)
+print(mcmc_pairs(fit$draws(c(if (joint) paste0("mu_T_", est_pars) else mu_vars, gamma_vars, group_pars)), np = np,
                  off_diag_args = list(size = 0.5, alpha = 0.3)))
 invisible(dev.off())
-png(file.path(out_dir, "pairs_group_unconstrained.png"), width = 1200, height = 1200, res = 150)
-print(mcmc_pairs(fit$draws(c("mu_pr[4]", "mu_pr[5]", "mu_pr[6]", group_pars)), np = np,
+png(file.path(out_dir, "pairs_group_unconstrained.png"), width = 1800, height = 1800, res = 150)
+print(mcmc_pairs(fit$draws(c(sprintf("mu_pr[%d]", k_of(est_pars)), sprintf("gamma[%d]", on), group_pars)), np = np,
                  off_diag_args = list(size = 0.5, alpha = 0.3)))
 invisible(dev.off())
 
-pdf(file.path(out_dir, "pairs_subjects.pdf"), width = 7, height = 7)
+pdf(file.path(out_dir, "pairs_subjects.pdf"), width = 10, height = 10)
 for (n in 1:N) {
-  print(mcmc_pairs(subset_draws(fit$draws("params"), variable = col_of(n, c(4, 5, 6))),
+  print(mcmc_pairs(subset_draws(fit$draws("params"), variable = col_of(n, k_of(est_pars))),
                    off_diag_args = list(size = 0.5, alpha = 0.3)))
-  grid::grid.text(sprintf("Subject %d (%s), instr = %d", n, subjs[n], instr[n]),
+  grid::grid.text(sprintf("Subject %d (%s), %s, instr = %d", n, subjs[n], sub_grp[n], instr[n]),
                   y = 0.99, gp = grid::gpar(fontsize = 10))
 }
 invisible(dev.off())
@@ -211,13 +248,13 @@ Y_ref <- sweep(Y, 2, idx$ref, FUN = "==") * 1    # 1 if the predicted choice is 
 
 ## 7a. Proportion of choices of the reference colour, by block
 blocks <- sort(unique(idx$block))
-ppc_block <- map_dfr(blocks, function(b) {
-  j <- which(idx$block == b)
+ppc_block <- map_dfr(grp_levels, function(g) map_dfr(blocks, function(b) {
+  j <- which(idx$block == b & sub_grp[idx$n] == g)
   pred <- rowMeans(Y_ref[, j, drop = FALSE])
-  tibble(block = b, observed = mean(idx$obs_ref[j]),
+  tibble(group = g, block = b, observed = mean(idx$obs_ref[j]),
          pred_median = median(pred),
          pred_q2.5 = quantile(pred, 0.025), pred_q97.5 = quantile(pred, 0.975))
-})
+}))
 cat("== 7a. Choices of the reference colour by block (observed vs predicted)\n")
 print(ppc_block)
 write_csv(ppc_block, file.path(out_dir, "ppc_reference_colour_by_block.csv"))
@@ -226,11 +263,13 @@ p_block <- ggplot(ppc_block, aes(block)) +
   geom_line(aes(y = pred_median), colour = "grey30") +
   geom_point(aes(y = observed), size = 2) +
   geom_hline(yintercept = 0.5, linetype = 2) +
+  facet_wrap(~ group) +
   labs(x = sprintf("Block (%d trials)", block_len),
        y = "Proportion of choices of the reference colour",
        title = "Observed (points), predicted (median, 95% band)") +
   theme_bw()
-ggsave(file.path(out_dir, "ppc_reference_colour_by_block.png"), p_block, width = 6, height = 4, dpi = 150)
+ggsave(file.path(out_dir, "ppc_reference_colour_by_block.png"), p_block,
+       width = 4 + 3 * length(grp_levels), height = 4, dpi = 150)
 
 ## 7b. Dependence on the previous feedback, within subject:
 ## for each subject, P(choice = Blue | previous feedback Blue) - P(choice = Blue | previous feedback Red),
@@ -251,21 +290,30 @@ pred_s <- sapply(subj_ok, function(s) {
   j1 <- which(prev$n == s & prev$prev_fb == 1); j0 <- which(prev$n == s & prev$prev_fb == 0)
   rowMeans(Yb[, j1, drop = FALSE]) - rowMeans(Yb[, j0, drop = FALSE])
 })
-obs_hist <- mean(obs_s)
-pred_hist <- rowMeans(pred_s)
-cat("\n== 7b. Effect of the previous feedback on choosing Blue (within subject, mean over",
-    length(subj_ok), "subjects)\n")
-cat("observed:", round(obs_hist, 3),
-    " predicted median:", round(median(pred_hist), 3),
-    " 95%:", round(quantile(pred_hist, c(0.025, 0.975)), 3),
-    " posterior predictive p:", round(mean(pred_hist >= obs_hist), 3), "\n")
-p_hist <- ggplot(tibble(d = pred_hist), aes(d)) +
+hist_tab <- map_dfr(grp_levels, function(g) {
+  k <- which(sub_grp[subj_ok] == g)
+  pred <- rowMeans(pred_s[, k, drop = FALSE])
+  tibble(group = g, n_subjects = length(k), observed = mean(obs_s[k]),
+         pred_median = median(pred),
+         pred_q2.5 = quantile(pred, 0.025), pred_q97.5 = quantile(pred, 0.975),
+         ppp = mean(pred >= mean(obs_s[k])))
+})
+cat("\n== 7b. Effect of the previous feedback on choosing Blue (within subject, mean over subjects)\n")
+print(hist_tab, width = Inf)
+write_csv(hist_tab, file.path(out_dir, "ppc_previous_feedback.csv"))
+p_hist <- map_dfr(grp_levels, function(g) {
+  k <- which(sub_grp[subj_ok] == g)
+  tibble(group = g, d = rowMeans(pred_s[, k, drop = FALSE]))
+}) %>%
+  ggplot(aes(d)) +
   geom_histogram(bins = 40, fill = "grey70") +
-  geom_vline(xintercept = obs_hist, linewidth = 1) +
+  geom_vline(data = hist_tab, aes(xintercept = observed), linewidth = 1) +
+  facet_wrap(~ group) +
   labs(x = "Within-subject P(Blue | prev. Blue) - P(Blue | prev. Red), mean over subjects",
        y = "Draws", title = "Previous-feedback effect: predicted (histogram), observed (line)") +
   theme_bw()
-ggsave(file.path(out_dir, "ppc_previous_feedback.png"), p_hist, width = 6, height = 4, dpi = 150)
+ggsave(file.path(out_dir, "ppc_previous_feedback.png"), p_hist,
+       width = 4 + 3 * length(grp_levels), height = 4, dpi = 150)
 
 ## 7c. Accuracy (choice = feedback colour), by subject
 acc <- idx %>% mutate(fbcol = ifelse(feedback[cbind(n, t)] == 1, 1L, 2L))
@@ -273,7 +321,7 @@ Ya <- sweep(Y, 2, acc$fbcol, FUN = "==") * 1
 ppc_acc <- map_dfr(1:N, function(s) {
   j <- which(acc$n == s)
   pred <- rowMeans(Ya[, j, drop = FALSE])
-  tibble(subject = s,
+  tibble(subject = s, group = sub_grp[s],
          observed = mean(choice[cbind(acc$n[j], acc$t[j])] == acc$fbcol[j]),
          pred_median = median(pred),
          pred_q2.5 = quantile(pred, 0.025), pred_q97.5 = quantile(pred, 0.975))
@@ -287,19 +335,37 @@ cat("\n== 7c. Accuracy: subjects outside the 95% predictive interval:",
 ## 8. SUBJECTIVE PROBABILITY OF THE REFERENCE COLOUR
 ##################################################
 
-vb <- fit$summary("V_B", median = median) %>%
-  mutate(n = as.integer(str_match(variable, "\\[(\\d+),")[, 2]),
-         t = as.integer(str_match(variable, ",(\\d+)\\]")[, 2])) %>%
-  filter(t <= Tsubj[n]) %>%
-  mutate(V_ref = ifelse(ref_col[n] == 1, median, 1 - median))
-p_vb <- ggplot(vb, aes(t, V_ref, group = n)) +
-  geom_line(alpha = 0.4) +
-  stat_summary(aes(group = 1), fun = median, geom = "line", linewidth = 1, colour = "red") +
-  geom_hline(yintercept = 0.5, linetype = 2) +
-  labs(x = "Trial", y = "V_B of the reference colour (posterior median)",
-       title = "Subjects (grey) and median across subjects (red)") +
-  theme_bw()
-ggsave(file.path(out_dir, "V_B_reference_colour.png"), p_vb, width = 7, height = 4, dpi = 150)
+if ("V_B" %in% fit$metadata()$stan_variables) {
+  vb <- fit$summary("V_B", median = median) %>%
+    mutate(n = as.integer(str_match(variable, "\\[(\\d+),")[, 2]),
+           t = as.integer(str_match(variable, ",(\\d+)\\]")[, 2])) %>%
+    filter(t <= Tsubj[n]) %>%
+    mutate(V_ref = ifelse(ref_col[n] == 1, median, 1 - median))
+  p_vb <- ggplot(vb, aes(t, V_ref, group = n)) +
+    geom_line(alpha = 0.4) +
+    stat_summary(aes(group = 1), fun = median, geom = "line", linewidth = 1, colour = "red") +
+    geom_hline(yintercept = 0.5, linetype = 2) +
+    labs(x = "Trial", y = "V_B of the reference colour (posterior median)",
+         title = "Subjects (grey) and median across subjects (red)") +
+    theme_bw()
+  ggsave(file.path(out_dir, "V_B_reference_colour.png"), p_vb, width = 7, height = 4, dpi = 150)
+}
+
+##################################################
+## 8b. TOTAL BIAS TOWARDS THE INSTRUCTED COLOUR
+##################################################
+
+if ("aligned_bias" %in% fit$metadata()$stan_variables) {
+  cat("\n== 8b. Total bias towards the instructed colour, c * (alpha0 * mean logit(V_B) + beta0) / alpha\n")
+  ab <- as_draws_matrix(fit$draws("aligned_bias"))
+  ab_tab <- map_dfr(grp_levels, function(g) {
+    m <- rowMeans(ab[, which(sub_grp == g), drop = FALSE])  # mean over the subjects of the group
+    tibble(group = g, median = median(m),
+           q2.5 = quantile(m, 0.025), q97.5 = quantile(m, 0.975))
+  })
+  print(ab_tab)
+  write_csv(ab_tab, file.path(out_dir, "aligned_bias_by_group.csv"))
+}
 
 ##################################################
 ## 9. LOO
