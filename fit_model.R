@@ -2,6 +2,9 @@
 ## Run from the project root:
 ##   Rscript fit_model.R <group_name> <model_name>
 ## Defaults: exp13_truthful, learning_2channel_instr_disc.
+## Joint model of Experiment 13 (True and Deceptive together):
+##   Rscript fit_model.R exp13_joint exp13_joint <variant>
+## with <variant> in J0, J1, J2, J3 (default J1); see variants below.
 
 # rm(list = ls(all = TRUE))
 
@@ -16,13 +19,14 @@ library(loo)
 ##################################################
 
 # "exp11_unaware", "exp11_aware", "exp12_undirected",
-# "exp13_truthful", "exp13_deceptive"
+# "exp13_truthful", "exp13_deceptive", "exp13_joint"
 
 stopifnot(dir.exists("stan"), dir.exists("data"))  # must run from the project root
 
 args <- commandArgs(trailingOnly = TRUE)
 group_name <- if (length(args) >= 1) args[1] else "exp13_truthful"
 model_name <- if (length(args) >= 2) args[2] else "learning_2channel_instr_disc"
+variant    <- if (length(args) >= 3) args[3] else "J1"  # joint model only
 
 data_files <- c(
   exp11_unaware    = "data/data_priorbelief_unaware_exp11.rdata",
@@ -31,8 +35,17 @@ data_files <- c(
   exp13_truthful   = "data/data_priorbelief_truthful_exp13.rdata",
   exp13_deceptive  = "data/data_priorbelief_deceptive_exp13.rdata"
 )
-stopifnot(group_name %in% names(data_files))
-load(data_files[[group_name]])
+if (group_name == "exp13_joint") {
+  ## True and Deceptive groups in one data set; D = 1 for Deceptive
+  load_data <- function(f) { e <- new.env(); load(f, envir = e); e$data }
+  data <- bind_rows(
+    load_data(data_files[["exp13_truthful"]])  %>% mutate(D = 0L),
+    load_data(data_files[["exp13_deceptive"]]) %>% mutate(D = 1L)
+  )
+} else {
+  stopifnot(group_name %in% names(data_files))
+  load(data_files[[group_name]])
+}
 if (!"ResponseButtonOrder" %in% names(data)) {
   data <- data %>% rename(ResponseButtonOrder = Manipulation_ResponseButtonOrder)
 }
@@ -118,7 +131,7 @@ if (group_name %in% c("exp11_unaware", "exp11_aware")) {
   
   instr <- rep(3L, N)
   
-} else if (group_name %in% c("exp13_truthful", "exp13_deceptive")) {
+} else if (group_name %in% c("exp13_truthful", "exp13_deceptive", "exp13_joint")) {
   
   instruction_data <- data %>%
     group_by(ParticipantPrivateID) %>%
@@ -231,6 +244,32 @@ data_list <- list(
   grainsize = 5
 )
 
+## Joint model: group indicator and variant
+## Parameter order: alpha, beta, lambda, alpha0, beta0, delta.
+## offset_on = 1: the parameter has a group difference (gamma).
+##   J0: no group difference
+##   J1: group differences on alpha, beta, beta0
+##   J2: group differences on alpha, beta, alpha0, beta0
+##   J3: as J1, with alpha0 = 0 (no learning)
+if (group_name == "exp13_joint") {
+  variants <- list(
+    J0 = list(offset_on = c(0, 0, 0, 0, 0, 0), alpha0_zero = 0),
+    J1 = list(offset_on = c(1, 1, 0, 0, 1, 0), alpha0_zero = 0),
+    J2 = list(offset_on = c(1, 1, 0, 1, 1, 0), alpha0_zero = 0),
+    J3 = list(offset_on = c(1, 1, 0, 0, 1, 0), alpha0_zero = 1),
+    J4 = list(offset_on = c(1, 1, 0, 0, 1, 1), alpha0_zero = 0)   # J1 + group difference on delta
+  )
+  stopifnot(variant %in% names(variants))
+  D <- data %>% group_by(ParticipantPrivateID) %>%
+    summarise(D = first(D), .groups = "drop")
+  data_list$D <- as.integer(D$D[match(subjs, D$ParticipantPrivateID)])
+  data_list$offset_on <- as.integer(variants[[variant]]$offset_on)
+  data_list$alpha0_zero <- as.integer(variants[[variant]]$alpha0_zero)
+  cat("Variant", variant, ": offset_on =", data_list$offset_on,
+      ", alpha0_zero =", data_list$alpha0_zero, "\n")
+  cat("Subjects: True", sum(data_list$D == 0), ", Deceptive", sum(data_list$D == 1), "\n")
+}
+
 ##################################################
 ## FIT THE MODEL
 ##################################################
@@ -282,8 +321,9 @@ loo_dir <- file.path("stan/results/loo", group_name)
 dir.create(fit_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(loo_dir, recursive = TRUE, showWarnings = FALSE)
 
-fit_file <- file.path(fit_dir, paste0(model_name, ".rdata"))
-loo_file <- file.path(loo_dir, paste0(model_name, ".rdata"))
+out_name <- if (group_name == "exp13_joint") paste0(model_name, "_", variant) else model_name
+fit_file <- file.path(fit_dir, paste0(out_name, ".rdata"))
+loo_file <- file.path(loo_dir, paste0(out_name, ".rdata"))
 
 # Load draws before saving
 invisible(fit$draws())
