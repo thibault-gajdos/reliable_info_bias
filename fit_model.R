@@ -4,7 +4,7 @@
 ## Defaults: exp13_truthful, learning_2channel_instr_disc.
 ## Joint model of Experiment 13 (True and Deceptive together):
 ##   Rscript fit_model.R exp13_joint exp13_joint <variant>
-## with <variant> in J0, J1, J2, J3 (default J1); see variants below.
+## with <variant> in J0, J1, J2, J3, J4 (default J1); see variants below.
 
 # rm(list = ls(all = TRUE))
 
@@ -251,6 +251,7 @@ data_list <- list(
 ##   J1: group differences on alpha, beta, beta0
 ##   J2: group differences on alpha, beta, alpha0, beta0
 ##   J3: as J1, with alpha0 = 0 (no learning)
+##   J4: as J1, with a group difference on delta
 if (group_name == "exp13_joint") {
   variants <- list(
     J0 = list(offset_on = c(0, 0, 0, 0, 0, 0), alpha0_zero = 0),
