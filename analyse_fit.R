@@ -391,6 +391,60 @@ p_early <- ppc_early %>%
 ggsave(file.path(out_dir, "ppc_reference_colour_early.png"), p_early,
        width = 4 + 3 * length(unique(ppc_early$group)), height = 4, dpi = 150)
 
+## 7e. Choices of the reference colour as a function of the sample evidence E,
+## observed vs predicted. E is the sum over the samples of logit(pi), counted
+## positively for a sample of the reference colour and negatively otherwise.
+## E depends only on the stimuli (no alpha, beta or lambda). Trials are grouped
+## in five bins of E; in each bin, the predicted proportion uses the stimuli
+## actually shown. For the joint model, the difference True - Deceptive is
+## also given on the logit scale. If the two groups have the same weight of
+## the samples and differ only by a constant bias, this difference is about
+## the same in all bins; a difference that changes with E requires the groups
+## to weight the samples differently.
+E_trial <- map_dbl(seq_len(nrow(idx)), function(k) {
+  n <- idx$n[k]; t <- idx$t[k]; s <- seq_len(data_list$sample[n, t])
+  l <- qlogis(data_list$proba[n, t, s])
+  sum(ifelse(data_list$color[n, t, s] == ref_col[n], l, -l))
+})
+E_levels <- c("E <= -1", "-1 < E < 0", "E = 0", "0 < E < 1", "E >= 1")
+E_bin <- case_when(E_trial <= -1 ~ E_levels[1],
+                   E_trial < -1e-9 ~ E_levels[2],
+                   E_trial <= 1e-9 ~ E_levels[3],
+                   E_trial < 1 ~ E_levels[4],
+                   TRUE ~ E_levels[5])
+rate_E <- function(g, b) rate(which(sub_grp[idx$n] == g & E_bin == b))
+ppc_E <- map_dfr(grp_levels, function(g) map_dfr(E_levels, function(b)
+  summ(g, b, rate_E(g, b)) %>%
+    mutate(n_trials = sum(sub_grp[idx$n] == g & E_bin == b))))
+if (joint) {
+  ppc_E <- bind_rows(ppc_E, map_dfr(E_levels, function(b) {
+    a <- rate_E("True", b); d <- rate_E("Deceptive", b)
+    summ("True - Deceptive (logit)", b,
+         list(obs = qlogis(a$obs) - qlogis(d$obs),
+              pred = qlogis(a$pred) - qlogis(d$pred))) %>%
+      mutate(n_trials = NA_integer_)
+  }))
+}
+ppc_E <- rename(ppc_E, E_bin = period)
+cat("\n== 7e. Choices of the reference colour by bin of sample evidence E (ppp = P(predicted >= observed))\n")
+print(ppc_E, n = Inf)
+write_csv(ppc_E, file.path(out_dir, "ppc_reference_colour_by_evidence.csv"))
+
+p_E <- ppc_E %>%
+  mutate(E_bin = factor(E_bin, levels = E_levels)) %>%
+  ggplot(aes(E_bin, group = 1)) +
+  geom_ribbon(aes(ymin = pred_q2.5, ymax = pred_q97.5), fill = "grey80") +
+  geom_line(aes(y = pred_median), colour = "grey30") +
+  geom_point(aes(y = observed), size = 2) +
+  facet_wrap(~ group, scales = "free_y") +
+  labs(x = "Sample evidence for the reference colour, E",
+       y = "Proportion of choices of the reference colour (logit difference in the last panel)",
+       title = "Observed (points), predicted (median, 95% band)") +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+ggsave(file.path(out_dir, "ppc_reference_colour_by_evidence.png"), p_E,
+       width = 4 + 3 * length(unique(ppc_E$group)), height = 4, dpi = 150)
+
 ##################################################
 ## 8. SUBJECTIVE PROBABILITY OF THE REFERENCE COLOUR
 ##################################################
