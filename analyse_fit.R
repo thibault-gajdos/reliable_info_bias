@@ -47,8 +47,9 @@ joint <- "mu_T_alpha" %in% fit$metadata()$stan_variables
 sub_grp <- if (joint) ifelse(data_list$D == 1, "Deceptive", "True") else rep(group_name, N)
 grp_levels <- unique(sub_grp)
 on <- if (joint) which(data_list$offset_on == 1) else integer(0)  # parameters with a group difference
-## Estimated subject parameters (alpha0 is fixed at 0 in variant J3)
-est_pars <- if (joint && data_list$alpha0_zero == 1) setdiff(par_names, "alpha0") else par_names
+## Estimated subject parameters (alpha0 is fixed at 0 in variants J3 and JK;
+## delta then has no effect)
+est_pars <- if (joint && data_list$alpha0_zero == 1) setdiff(par_names, c("alpha0", "delta")) else par_names
 base_pars <- intersect(base_pars, est_pars)
 report <- file.path(out_dir, "report.txt")
 sink(report, split = TRUE)
@@ -469,16 +470,41 @@ if ("V_B" %in% fit$metadata()$stan_variables) {
 ## 8b. TOTAL BIAS TOWARDS THE INSTRUCTED COLOUR
 ##################################################
 
-if ("aligned_bias" %in% fit$metadata()$stan_variables) {
-  cat("\n== 8b. Total bias towards the instructed colour, c * (alpha0 * mean logit(V_B) + beta0) / alpha\n")
-  ab <- as_draws_matrix(fit$draws("aligned_bias"))
-  ab_tab <- map_dfr(grp_levels, function(g) {
-    m <- rowMeans(ab[, which(sub_grp == g), drop = FALSE])  # mean over the subjects of the group
-    tibble(group = g, median = median(m),
-           q2.5 = quantile(m, 0.025), q97.5 = quantile(m, 0.975))
-  })
-  print(ab_tab)
-  write_csv(ab_tab, file.path(out_dir, "aligned_bias_by_group.csv"))
+## Constant part of the base-rate channel, multiplied by c so that it is
+## positive towards the instructed colour, on the log-odds scale:
+## K = c * alpha0 * mean_t logit(V_B) + beta0.
+## Fits made before aligned_const was added store
+## aligned_bias = c * (alpha0 * mean_t logit(V_B) + beta0) / alpha, in which
+## beta0 is wrongly multiplied by c; K is then recovered as
+## aligned_bias * alpha - c * beta0 + beta0.
+## K is averaged over the subjects of each group. For the joint model,
+## I = (K_True + K_Deceptive) / 2 is the effect of the instruction and
+## F = (K_True - K_Deceptive) / 2 the effect of the feedback.
+stan_vars <- fit$metadata()$stan_variables
+if (any(c("aligned_const", "aligned_bias") %in% stan_vars)) {
+  if ("aligned_const" %in% stan_vars) {
+    K <- as.matrix(as_draws_matrix(fit$draws("aligned_const")))
+  } else {
+    c_sub <- ifelse(instr == 1, 1, -1)
+    pd <- as_draws_matrix(fit$draws("params"))
+    a  <- as.matrix(pd[, sprintf("params[%d,%d]", 1:N, k_of("alpha"))])
+    b0 <- as.matrix(pd[, sprintf("params[%d,%d]", 1:N, k_of("beta0"))])
+    K <- as.matrix(as_draws_matrix(fit$draws("aligned_bias"))) * a - sweep(b0, 2, c_sub, "*") + b0
+  }
+  K_g <- map(set_names(grp_levels), function(g) rowMeans(K[, which(sub_grp == g), drop = FALSE]))
+  q_tab <- function(v, x) tibble(quantity = v, median = median(x),
+                                 q2.5 = unname(quantile(x, 0.025)),
+                                 q97.5 = unname(quantile(x, 0.975)),
+                                 `P(> 0)` = mean(x > 0))
+  K_tab <- map_dfr(grp_levels, function(g) q_tab(paste0("K (", g, ")"), K_g[[g]]))
+  if (joint) {
+    K_tab <- bind_rows(K_tab,
+                       q_tab("I = (K_True + K_Deceptive) / 2", (K_g[["True"]] + K_g[["Deceptive"]]) / 2),
+                       q_tab("F = (K_True - K_Deceptive) / 2", (K_g[["True"]] - K_g[["Deceptive"]]) / 2))
+  }
+  cat("\n== 8b. Total bias towards the instructed colour, log-odds: K = c * alpha0 * mean_t logit(V_B) + beta0, mean over the subjects of each group\n")
+  print(K_tab)
+  write_csv(K_tab, file.path(out_dir, "total_bias_by_group.csv"))
 }
 
 ##################################################

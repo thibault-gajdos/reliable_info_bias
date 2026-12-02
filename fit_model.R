@@ -4,7 +4,7 @@
 ## Defaults: exp13_truthful, learning_2channel_instr_disc.
 ## Joint model of Experiment 13 (True and Deceptive together):
 ##   Rscript fit_model.R exp13_joint exp13_joint <variant>
-## with <variant> in J0, J1, J2, J3, J4 (default J1); see variants below.
+## with <variant> in J0, J1, J2, J3, J4, JK (default J1); see variants below.
 ## Optional fourth argument: adapt_delta of the sampler (default 0.9), e.g.
 ##   Rscript fit_model.R exp13_joint exp13_joint J0 0.95
 
@@ -255,13 +255,17 @@ data_list <- list(
 ##   J2: group differences on alpha, beta, alpha0, beta0
 ##   J3: as J1, with alpha0 = 0 (no learning)
 ##   J4: as J1, with a group difference on delta
+##   JK: alpha0 = 0 (no learning), group difference on beta0 only; beta0 is
+##       then the subject's constant bias K towards the instructed colour
+##       (delta has no effect and is sampled from its prior)
 if (group_name == "exp13_joint") {
   variants <- list(
     J0 = list(offset_on = c(0, 0, 0, 0, 0, 0), alpha0_zero = 0),
     J1 = list(offset_on = c(1, 1, 0, 0, 1, 0), alpha0_zero = 0),
     J2 = list(offset_on = c(1, 1, 0, 1, 1, 0), alpha0_zero = 0),
     J3 = list(offset_on = c(1, 1, 0, 0, 1, 0), alpha0_zero = 1),
-    J4 = list(offset_on = c(1, 1, 0, 0, 1, 1), alpha0_zero = 0)   # J1 + group difference on delta
+    J4 = list(offset_on = c(1, 1, 0, 0, 1, 1), alpha0_zero = 0),  # J1 + group difference on delta
+    JK = list(offset_on = c(0, 0, 0, 0, 1, 0), alpha0_zero = 1)
   )
   stopifnot(variant %in% names(variants))
   D <- data %>% group_by(ParticipantPrivateID) %>%

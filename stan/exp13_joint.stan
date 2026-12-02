@@ -169,8 +169,10 @@ generated quantities {
   array[N, T_max] real V_B = rep_array(-1.0, N, T_max);
   array[N, T_max] real y_pred = rep_array(-1.0, N, T_max);
   vector[sum(Tsubj)] log_lik;
-  // Total bias towards the instructed colour, relative to alpha:
-  // c * (alpha0 * mean_t logit(V_B) + beta0) / alpha
+  // Total bias towards the instructed colour, on the log-odds scale:
+  // c * alpha0 * mean_t logit(V_B) + beta0 (the base-rate channel P multiplied by c)
+  vector[N] aligned_const;
+  // The same, relative to alpha
   vector[N] aligned_bias;
 
   {
@@ -201,8 +203,8 @@ generated quantities {
         NB = params[n, 6] * NB + x;
         NR = params[n, 6] * NR + (1 - x);
       }
-      aligned_bias[n] = c * (params[n, 4] * sum_l / Tsubj[n] + params[n, 5])
-                        / params[n, 1];
+      aligned_const[n] = c * params[n, 4] * sum_l / Tsubj[n] + params[n, 5];
+      aligned_bias[n] = aligned_const[n] / params[n, 1];
     }
   }
 }
