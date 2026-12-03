@@ -508,6 +508,52 @@ if (any(c("aligned_const", "aligned_bias") %in% stan_vars)) {
 }
 
 ##################################################
+## 8c. FINAL BELIEF REPORTS (EXPERIMENT 13)
+##################################################
+
+## At the end of the session, each subject reported which colour was more
+## frequent: 1 = Blue, 2 = Red, 3 = does not know. The report is coded
+## relative to the instructed colour: "instructed", "other" or "unsure".
+## For each group and report category, the posterior of the mean of K
+## (section 8b) over the subjects of the category is computed draw by draw,
+## with the differences between the categories of a group.
+exp13_files <- c("data/data_priorbelief_truthful_exp13.csv",
+                 "data/data_priorbelief_deceptive_exp13.csv")
+if (exists("K") && all(instr %in% 1:2) && all(file.exists(exp13_files))) {
+  fb <- map_dfr(exp13_files, ~ read_csv(.x, show_col_types = FALSE) %>%
+                  distinct(ParticipantPrivateID, FinalBelief))
+  final <- fb$FinalBelief[match(subjs, fb$ParticipantPrivateID)]
+  stopifnot(!anyNA(final), all(final %in% 1:3))
+  report_levels <- c("instructed", "other", "unsure")
+  report_cat <- case_when(final == 3 ~ "unsure",
+                          final == instr ~ "instructed",
+                          TRUE ~ "other")
+  cat("\n== 8c. Final belief reports, relative to the instructed colour\n")
+  rep_count <- table(group = sub_grp, report = factor(report_cat, levels = report_levels))
+  print(rep_count)
+  if (length(grp_levels) == 2) {
+    cat("Fisher exact test, group x report: p =", signif(fisher.test(rep_count)$p.value, 3), "\n")
+  }
+  cells <- expand_grid(group = grp_levels, report = report_levels) %>%
+    mutate(idx = map2(group, report, ~ which(sub_grp == .x & report_cat == .y))) %>%
+    filter(lengths(idx) > 0)
+  K_cell <- map(cells$idx, ~ rowMeans(K[, .x, drop = FALSE]))
+  rep_tab <- map_dfr(seq_len(nrow(cells)), function(j)
+    q_tab(sprintf("K (%s, report %s, n = %d)", cells$group[j], cells$report[j],
+                  length(cells$idx[[j]])), K_cell[[j]]))
+  for (g in grp_levels) {
+    jj <- which(cells$group == g)
+    if (length(jj) >= 2) for (p in combn(jj, 2, simplify = FALSE)) {
+      rep_tab <- bind_rows(rep_tab, q_tab(sprintf("K difference (%s): %s - %s", g,
+                                                  cells$report[p[1]], cells$report[p[2]]),
+                                          K_cell[[p[1]]] - K_cell[[p[2]]]))
+    }
+  }
+  print(rep_tab, n = Inf, width = Inf)
+  write_csv(rep_tab, file.path(out_dir, "total_bias_by_report.csv"))
+}
+
+##################################################
 ## 9. LOO
 ##################################################
 
