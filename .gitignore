@@ -1,0 +1,8 @@
+.DS_Store
+.RData
+.Rhistory
+.Rapp.history
+# compiled Stan models and results
+stan/*
+!stan/*.stan
+Claude outputs/
