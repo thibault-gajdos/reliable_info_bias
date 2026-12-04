@@ -1,301 +1,178 @@
-## Fit one model to one group.
+## Fit one model to one experiment.
 ## Run from the project root:
-##   Rscript fit_model.R <group_name> <model_name>
-## Defaults: exp13_truthful, learning_2channel_instr_disc.
-## Joint model of Experiment 13 (True and Deceptive together):
-##   Rscript fit_model.R exp13_joint exp13_joint <variant>
-## with <variant> in J0, J1, J2, J3, J4, JK (default J1); see variants below.
-## Optional fourth argument: adapt_delta of the sampler (default 0.9), e.g.
-##   Rscript fit_model.R exp13_joint exp13_joint J0 0.95
-
-# rm(list = ls(all = TRUE))
+##   Rscript fit_model.R <experiment> <model> [adapt_delta]
+## <experiment>: exp11 (Unaware and Aware subjects together), exp12, exp13
+##   (True and Deceptive subjects together).
+## <model>:
+##   no_bias               samples only
+##   constant_bias         samples + constant bias K towards the reference colour
+##   ideal_learner         samples + logit(V_B), with alpha0 = 1 and delta = 1
+##   learning              samples + alpha0 * logit(V_B)
+##   learning_instruction  samples + alpha0 * logit(V_B) + beta0 * c (exp13 only)
+##   learning_no_decay     as learning_instruction in exp13 and as learning
+##                         otherwise, with delta = 1
+## adapt_delta: target acceptance rate of the sampler (default 0.9).
+## Outputs: stan/results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
+##   subj_info, model_info) and stan/results/loo/<experiment>/<model>.rdata.
 
 library(tidyverse)
 library(posterior)
-library(bayesplot)
 library(cmdstanr)
 library(loo)
-
-##################################################
-## PREPARE THE DATA
-##################################################
-
-# "exp11_unaware", "exp11_aware", "exp12_undirected",
-# "exp13_truthful", "exp13_deceptive", "exp13_joint"
 
 stopifnot(dir.exists("stan"), dir.exists("data"))  # must run from the project root
 
 args <- commandArgs(trailingOnly = TRUE)
-group_name <- if (length(args) >= 1) args[1] else "exp13_truthful"
-model_name <- if (length(args) >= 2) args[2] else "learning_2channel_instr_disc"
-variant    <- if (length(args) >= 3) args[3] else "J1"  # joint model only
-adapt_delta <- if (length(args) >= 4) as.numeric(args[4]) else 0.9
+experiment  <- if (length(args) >= 1) args[1] else "exp13"
+model       <- if (length(args) >= 2) args[2] else "constant_bias"
+adapt_delta <- if (length(args) >= 3) as.numeric(args[3]) else 0.9
 
-data_files <- c(
-  exp11_unaware    = "data/data_priorbelief_unaware_exp11.rdata",
-  exp11_aware      = "data/data_priorbelief_aware_exp11.rdata",
-  exp12_undirected = "data/data_priorbelief_aware_exp12.rdata",
-  exp13_truthful   = "data/data_priorbelief_truthful_exp13.rdata",
-  exp13_deceptive  = "data/data_priorbelief_deceptive_exp13.rdata"
+##################################################
+## MODELS
+##################################################
+
+## Stan file and flags of each model. In learning_no_decay, beta0 is
+## estimated in exp13 only.
+models <- list(
+  no_bias              = list(stan = "constant_bias", bias_on = 0),
+  constant_bias        = list(stan = "constant_bias", bias_on = 1),
+  ideal_learner        = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0),
+  learning             = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0, beta0_on = 0),
+  learning_instruction = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0, beta0_on = 1),
+  learning_no_decay    = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1,
+                              beta0_on = as.integer(experiment == "exp13"))
 )
-if (group_name == "exp13_joint") {
-  ## True and Deceptive groups in one data set; D = 1 for Deceptive
-  load_data <- function(f) { e <- new.env(); load(f, envir = e); e$data }
-  data <- bind_rows(
-    load_data(data_files[["exp13_truthful"]])  %>% mutate(D = 0L),
-    load_data(data_files[["exp13_deceptive"]]) %>% mutate(D = 1L)
-  )
-} else {
-  stopifnot(group_name %in% names(data_files))
-  load(data_files[[group_name]])
-}
-if (!"ResponseButtonOrder" %in% names(data)) {
-  data <- data %>% rename(ResponseButtonOrder = Manipulation_ResponseButtonOrder)
+stopifnot(experiment %in% c("exp11", "exp12", "exp13"), model %in% names(models))
+model_info <- models[[model]]
+if (model == "learning_instruction" && experiment != "exp13") {
+  stop("learning_instruction needs an instruction: exp13 only.")
 }
 
-## Response coding:
-## If ResponseButtonOrder = 1: blue -> 1, red -> 0
-## If ResponseButtonOrder = 0: blue -> 0, red -> 1
-##
-## Recode choice:
-## blue = 1
-## red  = 2
+##################################################
+## LOAD THE DATA
+##################################################
 
+## Each data file is one group of subjects; `group` is the group used by the
+## model (one mean of K per group), `label` describes the subjects.
+load_data <- function(f) { e <- new.env(); load(f, envir = e); e$data }
+files <- switch(experiment,
+  exp11 = tibble(file = c("data/data_priorbelief_unaware_exp11.rdata",
+                          "data/data_priorbelief_aware_exp11.rdata"),
+                 group = c("Exp11", "Exp11"), label = c("Unaware", "Aware")),
+  exp12 = tibble(file = "data/data_priorbelief_aware_exp12.rdata",
+                 group = "Exp12", label = "Undirected"),
+  exp13 = tibble(file = c("data/data_priorbelief_truthful_exp13.rdata",
+                          "data/data_priorbelief_deceptive_exp13.rdata"),
+                 group = c("True", "Deceptive"), label = c("True", "Deceptive"))
+)
+data <- map_dfr(seq_len(nrow(files)), function(j) {
+  d <- load_data(files$file[j])
+  if (!"ResponseButtonOrder" %in% names(d)) {
+    d <- d %>% rename(ResponseButtonOrder = Manipulation_ResponseButtonOrder)
+  }
+  if (!"InstructedPrior" %in% names(d)) d$InstructedPrior <- NA_integer_
+  d %>% select(ParticipantPrivateID, ResponseButtonOrder, Response, CorrectResponse,
+               TrialNumber, Prior_Belief, InstructedPrior,
+               starts_with("proba_"), starts_with("color_")) %>%
+    mutate(group = files$group[j], label = files$label[j])
+})
+
+## Choice: 1 = Blue, 2 = Red. Feedback: 1 = Blue correct, 0 = Red correct.
+## ResponseButtonOrder = 1: Response 1 is Blue; ResponseButtonOrder = 0: Response 0 is Blue.
 data <- data %>%
   mutate(
     choice = case_when(
-      ResponseButtonOrder == 1 & Response == 0 ~ 2,
-      ResponseButtonOrder== 1 & Response == 1 ~ 1,
-      ResponseButtonOrder == 0 & Response == 0 ~ 1,
-      ResponseButtonOrder == 0 & Response == 1 ~ 2,
-      TRUE ~ NA_real_
-    )
-  ) %>%
-  mutate(
-    across(
-      starts_with("color"),
-      ~ case_when(
-        . == "blue" ~ 1,
-        . == "red"  ~ 2,
-        TRUE ~ NA_real_
-      )
-    )
-  ) %>%
-  rowwise() %>%
-  mutate(
-    sample_number = sum(!is.na(c_across(starts_with("proba_"))))
-  ) %>%
-  ungroup() %>%
-  mutate(
-    ## Feedback: Blue = 1, Red = 0
+      ResponseButtonOrder == 1 & Response == 1 ~ 1L,
+      ResponseButtonOrder == 1 & Response == 0 ~ 2L,
+      ResponseButtonOrder == 0 & Response == 0 ~ 1L,
+      ResponseButtonOrder == 0 & Response == 1 ~ 2L
+    ),
     feedback = case_when(
       ResponseButtonOrder == 1 & CorrectResponse == 1 ~ 1L,
       ResponseButtonOrder == 1 & CorrectResponse == 0 ~ 0L,
       ResponseButtonOrder == 0 & CorrectResponse == 0 ~ 1L,
-      ResponseButtonOrder == 0 & CorrectResponse == 1 ~ 0L,
-      TRUE ~ NA_integer_
-    )
+      ResponseButtonOrder == 0 & CorrectResponse == 1 ~ 0L
+    ),
+    across(starts_with("color_"), ~ case_when(. == "blue" ~ 1L, . == "red" ~ 2L))
   )
+data$sample_number <- rowSums(!is.na(select(data, starts_with("proba_"))))
 
 ##################################################
-## CHECK BASIC DATA STRUCTURE
+## SUBJECTS
 ##################################################
 
-d <- data %>%
+## Reference colour (1 = Blue, 2 = Red): the instructed colour in exp13, the
+## majority colour of the feedback (Prior_Belief) otherwise.
+## instr_c: +1 instructed Blue, -1 instructed Red, 0 without instruction.
+subj_info <- data %>%
   group_by(ParticipantPrivateID) %>%
-  summarise(t_subjs = n(), .groups = "drop")
-
-t_subjs <- d$t_subjs
-subjs <- d$ParticipantPrivateID
-
-N <- nrow(d)
-T_max <- max(t_subjs)
+  summarise(group = first(group), label = first(label), T = n(),
+            majority = first(Prior_Belief), instructed = first(InstructedPrior),
+            freq_blue = mean(feedback), .groups = "drop") %>%
+  mutate(ref = if (experiment == "exp13") instructed else majority,
+         instr_c = if (experiment == "exp13") ifelse(instructed == 1, 1L, -1L) else 0L,
+         grp = match(group, unique(files$group)))
+stopifnot(
+  all(subj_info$majority %in% 1:2),
+  all(ifelse(subj_info$majority == 1, subj_info$freq_blue > 0.5, subj_info$freq_blue < 0.5)),
+  all(subj_info$ref %in% 1:2)
+)
+subjs <- subj_info$ParticipantPrivateID
+N <- length(subjs)
+T_max <- max(subj_info$T)
 I_max <- max(data$sample_number)
-
-cat("N subjects:", N, "\n")
-cat("T max:", T_max, "\n")
-cat("I max:", I_max, "\n")
-cat("Total rows:", nrow(data), "\n")
+cat("Experiment", experiment, "- model", model, "- N =", N, "\n")
+print(count(subj_info, group, label))
 
 ##################################################
-## INSTRUCTION CONDITION
+## ARRAYS FOR STAN
 ##################################################
 
-## 1 = Blue more likely
-## 2 = Red more likely
-## 3 = One colour more likely
-## 4 = No instruction
-
-if (group_name %in% c("exp11_unaware", "exp11_aware")) {
-  
-  instr <- rep(4L, N)
-  
-} else if (group_name == "exp12_undirected") {
-  
-  instr <- rep(3L, N)
-  
-} else if (group_name %in% c("exp13_truthful", "exp13_deceptive", "exp13_joint")) {
-  
-  instruction_data <- data %>%
-    group_by(ParticipantPrivateID) %>%
-    summarise(
-      instr = first(InstructedPrior),
-      n_instr = n_distinct(InstructedPrior),
-      .groups = "drop"
-    )
-  
-  stopifnot(
-    all(instruction_data$n_instr == 1L),
-    all(instruction_data$instr %in% c(1L, 2L))
-  )
-  
-  instr <- as.integer(
-    instruction_data$instr[
-      match(subjs, instruction_data$ParticipantPrivateID)
-    ]
-  )
-  
-} else {
-  
-  stop("Check group_name.")
-  
-}
-
-##################################################
-## INITIALISE ARRAYS FOR STAN
-##################################################
-
-choice   <- array(-1, c(N, T_max))
-color    <- array(-1, c(N, T_max, I_max))
+choice   <- array(-1L, c(N, T_max))
+feedback <- array(0L, c(N, T_max))
+sample   <- array(-1L, c(N, T_max))
+color    <- array(-1L, c(N, T_max, I_max))
 proba    <- array(-1, c(N, T_max, I_max))
-sample   <- array(-1, c(N, T_max))
-feedback <- array(0,  c(N, T_max))
-
-##################################################
-## FILL ARRAYS
-##################################################
-
 for (n in 1:N) {
-  
-  t <- t_subjs[n]
-  
-  data_subj <- data %>%
-    filter(ParticipantPrivateID == subjs[n]) %>%
-    arrange(TrialNumber)
-  
-  choice[n, 1:t] <- data_subj$choice
-  feedback[n, 1:t] <- data_subj$feedback
-  
+  d <- data %>% filter(ParticipantPrivateID == subjs[n]) %>% arrange(TrialNumber)
+  t <- nrow(d)
+  choice[n, 1:t] <- d$choice
+  feedback[n, 1:t] <- d$feedback
+  sample[n, 1:t] <- d$sample_number
   for (k in 1:t) {
-    
-    data_subj_t <- data_subj[k, ]
-    
-    sample[n, k] <- data_subj_t$sample_number
-    
-    for (i in 1:data_subj_t$sample_number) {
-      
-      color_var <- paste0("color_", i)
-      proba_var <- paste0("proba_", i)
-      
-      color[n, k, i] <- data_subj[[color_var]][k]
-      proba[n, k, i] <- data_subj[[proba_var]][k] / 100
-      
+    for (i in 1:d$sample_number[k]) {
+      color[n, k, i] <- d[[paste0("color_", i)]][k]
+      proba[n, k, i] <- d[[paste0("proba_", i)]][k] / 100
     }
   }
 }
-
-##################################################
-## CHECK DATA
-##################################################
-
 stopifnot(
-  all(instr %in% 1:4),
-  !anyNA(data$choice),
-  !anyNA(data$feedback),
-  all(data$choice %in% c(1, 2)),
-  all(data$feedback %in% c(0, 1)),
-  all(data$sample_number >= 1)
+  !anyNA(data$choice), !anyNA(data$feedback), all(data$sample_number >= 1),
+  all(color[color != -1] %in% 1:2),
+  all(proba[proba != -1] > 0 & proba[proba != -1] < 1)
 )
-
-for (n in 1:N) {
-  for (t in 1:t_subjs[n]) {
-    
-    stopifnot(
-      all(color[n, t, 1:sample[n, t]] %in% c(1, 2)),
-      all(proba[n, t, 1:sample[n, t]] > 0),
-      all(proba[n, t, 1:sample[n, t]] < 1)
-    )
-    
-  }
-}
-
-##################################################
-## CREATE DATA LIST FOR STAN
-##################################################
 
 data_list <- list(
-  N = N,
-  T_max = T_max,
-  I_max = I_max,
-  Tsubj = t_subjs,
-  color = color,
-  proba = proba,
-  choice = choice,
-  sample = sample,
-  feedback = feedback,
-  instr = instr,
+  N = N, T_max = T_max, I_max = I_max, Tsubj = subj_info$T,
+  sample = sample, color = color, proba = proba, choice = choice,
+  feedback = feedback, instr_c = subj_info$instr_c, ref = subj_info$ref,
+  G = length(unique(files$group)), grp = subj_info$grp,
   grainsize = 5
 )
-
-## Joint model: group indicator and variant
-## Parameter order: alpha, beta, lambda, alpha0, beta0, delta.
-## offset_on = 1: the parameter has a group difference (gamma).
-##   J0: no group difference
-##   J1: group differences on alpha, beta, beta0
-##   J2: group differences on alpha, beta, alpha0, beta0
-##   J3: as J1, with alpha0 = 0 (no learning)
-##   J4: as J1, with a group difference on delta
-##   JK: alpha0 = 0 (no learning), group difference on beta0 only; beta0 is
-##       then the subject's constant bias K towards the instructed colour
-##       (delta has no effect and is sampled from its prior)
-if (group_name == "exp13_joint") {
-  variants <- list(
-    J0 = list(offset_on = c(0, 0, 0, 0, 0, 0), alpha0_zero = 0),
-    J1 = list(offset_on = c(1, 1, 0, 0, 1, 0), alpha0_zero = 0),
-    J2 = list(offset_on = c(1, 1, 0, 1, 1, 0), alpha0_zero = 0),
-    J3 = list(offset_on = c(1, 1, 0, 0, 1, 0), alpha0_zero = 1),
-    J4 = list(offset_on = c(1, 1, 0, 0, 1, 1), alpha0_zero = 0),  # J1 + group difference on delta
-    JK = list(offset_on = c(0, 0, 0, 0, 1, 0), alpha0_zero = 1)
-  )
-  stopifnot(variant %in% names(variants))
-  D <- data %>% group_by(ParticipantPrivateID) %>%
-    summarise(D = first(D), .groups = "drop")
-  data_list$D <- as.integer(D$D[match(subjs, D$ParticipantPrivateID)])
-  data_list$offset_on <- as.integer(variants[[variant]]$offset_on)
-  data_list$alpha0_zero <- as.integer(variants[[variant]]$alpha0_zero)
-  cat("Variant", variant, ": offset_on =", data_list$offset_on,
-      ", alpha0_zero =", data_list$alpha0_zero, "\n")
-  cat("Subjects: True", sum(data_list$D == 0), ", Deceptive", sum(data_list$D == 1), "\n")
-}
+data_list <- c(data_list, model_info[setdiff(names(model_info), "stan")])
 
 ##################################################
-## FIT THE MODEL
+## FIT
 ##################################################
 
 n_cores <- parallel::detectCores()
-
-model <- cmdstan_model(
-  stan_file = paste0("stan/", model_name, ".stan"),
-  force_recompile = TRUE,
-  cpp_options = list(
-    stan_opencl = FALSE,
-    stan_threads = TRUE
-  ),
+stan_model <- cmdstan_model(
+  stan_file = file.path("stan", paste0(model_info$stan, ".stan")),
+  cpp_options = list(stan_opencl = FALSE, stan_threads = TRUE),
   stanc_options = list("O1"),
-  compile_model_methods = TRUE
+  compile_model_methods = TRUE  # needed by the moment matching of loo
 )
-
-fit <- model$sample(
+fit <- stan_model$sample(
   data = data_list,
   seed = 4321,
   chains = 4,
@@ -304,52 +181,25 @@ fit <- model$sample(
   iter_warmup = 2000,
   iter_sampling = 1000,
   max_treedepth = 12,
-  adapt_delta = adapt_delta,
-  save_warmup = FALSE
+  adapt_delta = adapt_delta
 )
 
-##################################################
-## COMPUTE LOO
-##################################################
-
-loo_result <- fit$loo(
-  cores = n_cores,
-  moment_match = TRUE
-)
-
+loo_result <- fit$loo(cores = n_cores, moment_match = TRUE)
 print(loo_result)
 
 ##################################################
-## SAVE RESULTS
+## SAVE
 ##################################################
 
-fit_dir <- file.path("stan/results/fits", group_name)
-loo_dir <- file.path("stan/results/loo", group_name)
-
+fit_dir <- file.path("stan/results/fits", experiment)
+loo_dir <- file.path("stan/results/loo", experiment)
 dir.create(fit_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(loo_dir, recursive = TRUE, showWarnings = FALSE)
-
-out_name <- if (group_name == "exp13_joint") paste0(model_name, "_", variant) else model_name
-fit_file <- file.path(fit_dir, paste0(out_name, ".rdata"))
-loo_file <- file.path(loo_dir, paste0(out_name, ".rdata"))
-
-# Load draws before saving
-invisible(fit$draws())
-
-save(
-  fit,
-  subjs,
-  data_list,
-  file = fit_file
-)
-
-save(
-  loo_result,
-  file = loo_file
-)
-
-cat("\nSaved fit to:\n")
-cat(fit_file, "\n")
-
-cat("\nSaved LOO to:\n")
-cat(loo_file, "\n")
+model_info$model <- model
+model_info$experiment <- experiment
+invisible(fit$draws())  # load the draws before saving
+save(fit, subjs, data_list, subj_info, model_info,
+     file = file.path(fit_dir, paste0(model, ".rdata")))
+save(loo_result, file = file.path(loo_dir, paste0(model, ".rdata")))
+cat("Saved", file.path(fit_dir, paste0(model, ".rdata")), "and",
+    file.path(loo_dir, paste0(model, ".rdata")), "\n")
