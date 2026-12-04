@@ -170,7 +170,8 @@ stan_model <- cmdstan_model(
   stan_file = file.path("stan", paste0(model_info$stan, ".stan")),
   cpp_options = list(stan_opencl = FALSE, stan_threads = TRUE),
   stanc_options = list("O1"),
-  compile_model_methods = TRUE  # needed by the moment matching of loo
+  compile_model_methods = TRUE,  # needed by the moment matching of loo
+  force_recompile = TRUE         # model methods are only available after a compilation
 )
 fit <- stan_model$sample(
   data = data_list,
@@ -184,11 +185,8 @@ fit <- stan_model$sample(
   adapt_delta = adapt_delta
 )
 
-loo_result <- fit$loo(cores = n_cores, moment_match = TRUE)
-print(loo_result)
-
 ##################################################
-## SAVE
+## SAVE THE FIT, THEN LOO
 ##################################################
 
 fit_dir <- file.path("stan/results/fits", experiment)
@@ -200,6 +198,9 @@ model_info$experiment <- experiment
 invisible(fit$draws())  # load the draws before saving
 save(fit, subjs, data_list, subj_info, model_info,
      file = file.path(fit_dir, paste0(model, ".rdata")))
+cat("Saved", file.path(fit_dir, paste0(model, ".rdata")), "\n")
+
+loo_result <- fit$loo(cores = n_cores, moment_match = TRUE)
+print(loo_result)
 save(loo_result, file = file.path(loo_dir, paste0(model, ".rdata")))
-cat("Saved", file.path(fit_dir, paste0(model, ".rdata")), "and",
-    file.path(loo_dir, paste0(model, ".rdata")), "\n")
+cat("Saved", file.path(loo_dir, paste0(model, ".rdata")), "\n")
