@@ -23,7 +23,7 @@ experiments <- if (length(args) >= 1) args else c("exp11", "exp12", "exp13")
 out_dir <- "results/comparison"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 model_order <- c("no_bias", "constant_bias", "ideal_learner", "learning",
-                 "learning_instruction", "learning_no_decay")
+                 "learning_instruction", "learning_no_decay", "learning_conservative")
 
 ##################################################
 ## 1. LOO WITHIN EACH EXPERIMENT

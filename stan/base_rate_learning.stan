@@ -1,8 +1,12 @@
 // Choice model with a base rate learned from the feedback.
 //
-// Belief: V_B is the mean of Beta(1 + NB, 1 + NR), where NB and NR count the
-// Blue and Red feedback before the trial, discounted by delta:
-//   NB <- delta * NB + F, NR <- delta * NR + (1 - F), F = 1 if Blue was correct.
+// Belief: updated after each feedback F (1 if Blue was correct) by
+//   f_{t+1}(p) proportional to Pr(F | p)^kappa * f_t(p)^delta,
+// from a uniform f_1. Then f_{t+1} = Beta(1 + kappa * NB, 1 + kappa * NR), where
+// NB and NR count the Blue and Red feedback, discounted by delta:
+//   NB <- delta * NB + F, NR <- delta * NR + (1 - F),
+// and V_B is its mean. kappa < 1 is conservatism: each feedback counts less
+// than in Bayes' rule.
 // Evidence of the samples of trial t, for Blue:
 //   L = sum_s sigma_s * exp(lambda * (s - n)) * (alpha * logit(pi_s) + beta),
 // with sigma_s = +1 for a Blue sample and -1 for a Red sample.
@@ -10,24 +14,27 @@
 // if the instructed colour is Blue, -1 if it is Red, 0 without instruction.
 //
 // Flags: alpha0_fixed = 1 sets alpha0 = 1; delta_fixed = 1 sets delta = 1
-// (no forgetting); beta0_on = 0 sets beta0 = 0.
+// (no forgetting); beta0_on = 0 sets beta0 = 0; kappa_on = 0 sets kappa = 1
+// (Bayes' rule for the feedback).
 // Subject parameters: alpha = exp(.), beta, lambda = Phi(.), alpha0 = exp(.),
-// beta0, delta = Phi(.). Each is the transformation of mu + sigma * z, with z
+// beta0, delta = Phi(.), kappa = exp(.). Each is the transformation of mu + sigma * z, with z
 // standard normal. All parameters are common to the groups.
 
 functions {
-  // Subject parameters: alpha, beta, lambda, alpha0, beta0, delta
+  // Subject parameters: alpha, beta, lambda, alpha0, beta0, delta, kappa
   vector subject_params(int n, vector mu_pr, vector sigma_pr, matrix raw,
                         vector mu_a0, array[] real sigma_a0, vector raw_a0,
                         vector mu_b0, array[] real sigma_b0, vector raw_b0,
-                        vector mu_d, array[] real sigma_d, vector raw_d) {
-    vector[6] p;
+                        vector mu_d, array[] real sigma_d, vector raw_d,
+                        vector mu_k, array[] real sigma_k, vector raw_k) {
+    vector[7] p;
     p[1] = exp(mu_pr[1] + sigma_pr[1] * raw[n, 1]);
     p[2] = mu_pr[2] + sigma_pr[2] * raw[n, 2];
     p[3] = Phi_approx(mu_pr[3] + sigma_pr[3] * raw[n, 3]);
     p[4] = (num_elements(mu_a0) == 0) ? 1.0 : exp(mu_a0[1] + sigma_a0[1] * raw_a0[n]);
     p[5] = (num_elements(mu_b0) == 0) ? 0.0 : mu_b0[1] + sigma_b0[1] * raw_b0[n];
     p[6] = (num_elements(mu_d) == 0) ? 1.0 : Phi_approx(mu_d[1] + sigma_d[1] * raw_d[n]);
+    p[7] = (num_elements(mu_k) == 0) ? 1.0 : exp(mu_k[1] + sigma_k[1] * raw_k[n]);
     return p;
   }
 
@@ -48,6 +55,7 @@ functions {
                    vector mu_a0, array[] real sigma_a0, vector raw_a0,
                    vector mu_b0, array[] real sigma_b0, vector raw_b0,
                    vector mu_d, array[] real sigma_d, vector raw_d,
+                   vector mu_k, array[] real sigma_k, vector raw_k,
                    array[] int Tsubj, array[,] int sample,
                    array[,,] int color, array[,,] real proba,
                    array[,] int choice, array[,] int feedback,
@@ -55,12 +63,13 @@ functions {
     real lp = 0;
     for (i in 1:size(slice_indices)) {
       int n = slice_indices[i];
-      vector[6] p = subject_params(n, mu_pr, sigma_pr, raw, mu_a0, sigma_a0, raw_a0,
-                                   mu_b0, sigma_b0, raw_b0, mu_d, sigma_d, raw_d);
+      vector[7] p = subject_params(n, mu_pr, sigma_pr, raw, mu_a0, sigma_a0, raw_a0,
+                                   mu_b0, sigma_b0, raw_b0, mu_d, sigma_d, raw_d,
+                                   mu_k, sigma_k, raw_k);
       real NB = 0;
       real NR = 0;
       for (t in 1:Tsubj[n]) {
-        real V_b = (1 + NB) / (2 + NB + NR);
+        real V_b = (1 + p[7] * NB) / (2 + p[7] * (NB + NR));
         lp += bernoulli_logit_lpmf(choice[n, t] == 1 |
                                    trial_logit(n, t, p, V_b, instr_c[n], sample, color, proba));
         NB = p[6] * NB + feedback[n, t];
@@ -88,6 +97,7 @@ data {
   int<lower=0, upper=1> alpha0_fixed;      // 1: alpha0 = 1
   int<lower=0, upper=1> delta_fixed;       // 1: delta = 1
   int<lower=0, upper=1> beta0_on;          // 0: beta0 = 0
+  int<lower=0, upper=1> kappa_on;          // 0: kappa = 1
   int<lower=1> grainsize;
 }
 
@@ -95,6 +105,7 @@ transformed data {
   int A0 = 1 - alpha0_fixed;
   int DL = 1 - delta_fixed;
   int B0 = beta0_on;
+  int KP = kappa_on;
 }
 
 parameters {
@@ -110,6 +121,9 @@ parameters {
   vector[DL] mu_d;                         // probit delta
   array[DL] real<lower=0> sigma_d;
   vector[DL * N] raw_d;
+  vector[KP] mu_k;                         // log kappa
+  array[KP] real<lower=0> sigma_k;
+  vector[KP * N] raw_k;
 }
 
 model {
@@ -125,12 +139,16 @@ model {
   mu_d ~ std_normal();
   sigma_d ~ normal(0, 1);
   raw_d ~ std_normal();
+  mu_k ~ normal(0, 2);
+  sigma_k ~ normal(0, 1);
+  raw_k ~ std_normal();
 
   array[N] int indices;
   for (n in 1:N) indices[n] = n;
   target += reduce_sum(partial_sum, indices, grainsize,
                        mu_pr, sigma_pr, raw, mu_a0, sigma_a0, raw_a0,
                        mu_b0, sigma_b0, raw_b0, mu_d, sigma_d, raw_d,
+                       mu_k, sigma_k, raw_k,
                        Tsubj, sample, color, proba, choice, feedback, instr_c);
 }
 
@@ -142,8 +160,9 @@ generated quantities {
   real mu_alpha0 = (A0 == 1) ? exp(mu_a0[1]) : 1.0;
   real mu_beta0 = (B0 == 1) ? mu_b0[1] : 0.0;
   real mu_delta = (DL == 1) ? Phi_approx(mu_d[1]) : 1.0;
-  // Subject parameters: alpha, beta, lambda, alpha0, beta0, delta
-  matrix[N, 6] params;
+  real mu_kappa = (KP == 1) ? exp(mu_k[1]) : 1.0;
+  // Subject parameters: alpha, beta, lambda, alpha0, beta0, delta, kappa
+  matrix[N, 7] params;
   // Constant bias towards the reference colour, on the log-odds scale:
   // K = o * (alpha0 * mean_t logit(V_B) + beta0 * c), o = +1 if the
   // reference colour is Blue, -1 if it is Red
@@ -157,15 +176,16 @@ generated quantities {
     vector[G] n_grp = rep_vector(0, G);
     int k = 0;
     for (n in 1:N) {
-      vector[6] p = subject_params(n, mu_pr, sigma_pr, raw, mu_a0, sigma_a0, raw_a0,
-                                   mu_b0, sigma_b0, raw_b0, mu_d, sigma_d, raw_d);
+      vector[7] p = subject_params(n, mu_pr, sigma_pr, raw, mu_a0, sigma_a0, raw_a0,
+                                   mu_b0, sigma_b0, raw_b0, mu_d, sigma_d, raw_d,
+                                   mu_k, sigma_k, raw_k);
       real o = (ref[n] == 1) ? 1.0 : -1.0;
       real NB = 0;
       real NR = 0;
       real sum_l = 0;
       params[n] = p';
       for (t in 1:Tsubj[n]) {
-        real V_b = (1 + NB) / (2 + NB + NR);
+        real V_b = (1 + p[7] * NB) / (2 + p[7] * (NB + NR));
         real eta = trial_logit(n, t, p, V_b, instr_c[n], sample, color, proba);
         k += 1;
         sum_l += logit(fmin(fmax(V_b, 0.001), 0.999));

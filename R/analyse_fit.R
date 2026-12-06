@@ -34,13 +34,14 @@ labels   <- unique(label)
 
 ## Columns of params, and the subject parameters that are estimated
 learning <- model_info$stan == "base_rate_learning"
-par_names <- if (learning) c("alpha", "beta", "lambda", "alpha0", "beta0", "delta") else
+par_names <- if (learning) c("alpha", "beta", "lambda", "alpha0", "beta0", "delta", "kappa") else
   c("alpha", "beta", "lambda", "K")
 est_pars <- c("alpha", "beta", "lambda")
 if (learning) {
   if (data_list$alpha0_fixed == 0) est_pars <- c(est_pars, "alpha0")
   if (data_list$beta0_on == 1) est_pars <- c(est_pars, "beta0")
   if (data_list$delta_fixed == 0) est_pars <- c(est_pars, "delta")
+  if (isTRUE(data_list$kappa_on == 1)) est_pars <- c(est_pars, "kappa")
 } else if (data_list$bias_on == 1) {
   est_pars <- c(est_pars, "K")
 }
@@ -50,8 +51,8 @@ k_of <- function(p) match(p, par_names)
 sizes <- fit$metadata()$stan_variable_sizes
 present <- function(v) v[v %in% names(sizes) & map_lgl(v, ~ prod(sizes[[.x]]) > 0)]
 hyper_vars <- present(c("mu_pr", "sigma_pr", "mu_K", "sigma_K", "mu_a0", "sigma_a0",
-                        "mu_b0", "sigma_b0", "mu_d", "sigma_d"))
-mu_vars <- c(paste0("mu_", intersect(est_pars, c("alpha", "beta", "lambda", "alpha0", "beta0", "delta"))),
+                        "mu_b0", "sigma_b0", "mu_d", "sigma_d", "mu_k", "sigma_k"))
+mu_vars <- c(paste0("mu_", intersect(est_pars, c("alpha", "beta", "lambda", "alpha0", "beta0", "delta", "kappa"))),
              present("mu_K"))
 
 report <- file.path(out_dir, "report.txt")
@@ -97,7 +98,7 @@ cat("\n")
 ## mu_x: population median of x; mu_K[g]: population mean of K in group g;
 ## sigma_*: standard deviations between subjects, on the unconstrained scale.
 cat("== 3. Population medians and standard deviations\n")
-grp_tab <- fit$summary(c(mu_vars, present(c("sigma_pr", "sigma_K", "sigma_a0", "sigma_b0", "sigma_d"))),
+grp_tab <- fit$summary(c(mu_vars, present(c("sigma_pr", "sigma_K", "sigma_a0", "sigma_b0", "sigma_d", "sigma_k"))),
                        median = median,
                        q2.5 = ~unname(quantile(.x, 0.025)),
                        q97.5 = ~unname(quantile(.x, 0.975)))
