@@ -1,0 +1,102 @@
+Fit: results/fits/exp11/learning_no_decay.rdata 
+Experiment: exp11  Model: learning_no_decay  N = 52 
+# A tibble: 2 × 3
+  group label       n
+  <chr> <chr>   <int>
+1 Exp11 Aware      32
+2 Exp11 Unaware    20
+Estimated subject parameters: alpha, beta, lambda, alpha0 
+
+== 1. Sampler diagnostics
+$num_divergent
+[1] 0 0 0 0
+
+$num_max_treedepth
+[1] 0 0 0 0
+
+$ebfmi
+[1] 0.7695043 0.7015725 0.6595977 0.6744027
+
+Total divergences: 0 of 4000 
+Mean step size by chain: 0.0627 0.0654 0.0588 0.0474 
+Mean leapfrog steps by chain: 63 63 63 85.8 
+
+== 2. Convergence (population parameters and estimated subject parameters)
+max Rhat: 1.0113  min ESS bulk: 330  min ESS tail: 731 
+Parameters with Rhat > 1.01 or ESS < 400: 2 
+# A tibble: 2 × 4
+  variable  rhat ess_bulk ess_tail
+  <chr>    <dbl>    <dbl>    <dbl>
+1 mu_pr[1]  1.01     330.     753.
+2 mu_pr[2]  1.01     427.     859.
+
+== 3. Population medians and standard deviations
+# A tibble: 8 × 4
+  variable    median   q2.5  q97.5
+  <chr>        <dbl>  <dbl>  <dbl>
+1 mu_alpha    2.17   1.61   2.85  
+2 mu_beta     0.443  0.299  0.589 
+3 mu_lambda   0.0610 0.0406 0.0828
+4 mu_alpha0   0.252  0.137  0.399 
+5 sigma_pr[1] 0.964  0.762  1.25  
+6 sigma_pr[2] 0.481  0.385  0.616 
+7 sigma_pr[3] 0.451  0.327  0.655 
+8 sigma_a0[1] 1.31   0.935  1.86  
+sigma_pr follows alpha (log scale), beta, lambda (probit scale)
+
+== 6a. Choices of the reference colour by block of 40 trials
+# A tibble: 12 × 7
+   label   block observed pred_median pred_q2.5 pred_q97.5     ppp
+   <chr>   <dbl>    <dbl>       <dbl>     <dbl>      <dbl>   <dbl>
+ 1 Unaware     1    0.549       0.554     0.531      0.576 0.680  
+ 2 Unaware     2    0.535       0.55      0.529      0.571 0.925  
+ 3 Unaware     3    0.559       0.556     0.534      0.58  0.438  
+ 4 Unaware     4    0.571       0.581     0.558      0.605 0.818  
+ 5 Unaware     5    0.566       0.569     0.548      0.591 0.629  
+ 6 Unaware     6    0.57        0.579     0.556      0.6   0.790  
+ 7 Aware       1    0.568       0.595     0.574      0.615 0.994  
+ 8 Aware       2    0.548       0.585     0.565      0.606 1.000  
+ 9 Aware       3    0.561       0.580     0.560      0.6   0.972  
+10 Aware       4    0.608       0.601     0.580      0.621 0.276  
+11 Aware       5    0.595       0.573     0.552      0.593 0.0175 
+12 Aware       6    0.633       0.592     0.572      0.613 0.00025
+
+== 6b. Accuracy: subjects outside the 95% predictive interval: 3 of 52 
+
+== 6c. Choices of the reference colour by bin of sample evidence E
+# A tibble: 10 × 8
+   label   E_bin      observed pred_median pred_q2.5 pred_q97.5    ppp n_trials
+   <chr>   <chr>         <dbl>       <dbl>     <dbl>      <dbl>  <dbl>    <int>
+ 1 Unaware E <= -1      0.0579      0.0386    0.0253     0.0535 0.0107      673
+ 2 Unaware -1 < E < 0   0.213       0.251     0.227      0.275  0.999      1280
+ 3 Unaware E = 0        0.501       0.534     0.484      0.585  0.914       337
+ 4 Unaware 0 < E < 1    0.816       0.801     0.781      0.821  0.0885     1481
+ 5 Unaware E >= 1       0.963       0.969     0.957      0.979  0.848      1029
+ 6 Aware   E <= -1      0.144       0.120     0.102      0.140  0.0102     1133
+ 7 Aware   -1 < E < 0   0.297       0.337     0.315      0.358  1.000      2024
+ 8 Aware   E = 0        0.566       0.581     0.540      0.620  0.774       537
+ 9 Aware   0 < E < 1    0.810       0.786     0.768      0.804  0.0055     2397
+10 Aware   E >= 1       0.935       0.945     0.931      0.956  0.932      1589
+
+== 7. Constant bias K towards the reference colour (log-odds), mean over the subjects of each label
+# A tibble: 3 × 5
+  quantity                median  q2.5 q97.5 `P(> 0)`
+  <chr>                    <dbl> <dbl> <dbl>    <dbl>
+1 K (Unaware, n = 20)      0.170 0.109 0.238        1
+2 K (Aware, n = 32)        0.379 0.321 0.438        1
+3 K (Aware) - K (Unaware)  0.208 0.129 0.286        1
+
+== 8. LOO
+
+Computed from 4000 by 12480 log-likelihood matrix.
+
+         Estimate    SE
+elpd_loo  -4415.9  62.4
+p_loo       158.9   4.8
+looic      8831.9 124.9
+------
+MCSE of elpd_loo is 0.2.
+MCSE and ESS estimates assume MCMC draws (r_eff in [0.5, 2.2]).
+
+All Pareto k estimates are good (k < 0.7).
+See help('pareto-k-diagnostic') for details.

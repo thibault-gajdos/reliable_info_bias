@@ -1,0 +1,50 @@
+===== exp11 
+# A tibble: 5 × 6
+  experiment model             elpd_loo    se p_loo max_pareto_k
+  <chr>      <chr>                <dbl> <dbl> <dbl>        <dbl>
+1 exp11      no_bias             -4571.  61.9  132.        0.594
+2 exp11      constant_bias       -4410.  62.3  174.        0.698
+3 exp11      ideal_learner       -4580.  66.7  140.        0.672
+4 exp11      learning            -4403.  62.3  179.        0.684
+5 exp11      learning_no_decay   -4416.  62.4  159.        0.620
+                  elpd_diff se_diff
+learning             0.0       0.0 
+constant_bias       -6.7       9.3 
+learning_no_decay  -12.5       5.7 
+no_bias           -167.9      17.8 
+ideal_learner     -176.3      17.5 
+
+===== exp12 
+# A tibble: 5 × 6
+  experiment model             elpd_loo    se p_loo max_pareto_k
+  <chr>      <chr>                <dbl> <dbl> <dbl>        <dbl>
+1 exp12      no_bias             -2176.  42.9  65.6        0.575
+2 exp12      constant_bias       -2123.  42.9  82.3        0.685
+3 exp12      ideal_learner       -2151.  45.3  69.3        0.662
+4 exp12      learning            -2123.  42.9  85.7        0.574
+5 exp12      learning_no_decay   -2122.  42.9  80.3        0.669
+                  elpd_diff se_diff
+learning_no_decay   0.0       0.0  
+learning           -1.7       1.9  
+constant_bias      -1.8       2.9  
+ideal_learner     -29.2       7.9  
+no_bias           -54.6      10.3  
+
+===== exp13 
+# A tibble: 6 × 6
+  experiment model                elpd_loo    se p_loo max_pareto_k
+  <chr>      <chr>                   <dbl> <dbl> <dbl>        <dbl>
+1 exp13      no_bias                -4110.  59.8  124.        0.649
+2 exp13      constant_bias          -3874.  60.1  168.        0.685
+3 exp13      ideal_learner          -4174.  64.4  135.        0.688
+4 exp13      learning               -3935.  59.8  151.        0.697
+5 exp13      learning_instruction   -3873.  60.1  174.        0.695
+6 exp13      learning_no_decay      -3872.  60.1  168.        0.680
+                     elpd_diff se_diff
+learning_no_decay       0.0       0.0 
+learning_instruction   -0.5       2.2 
+constant_bias          -1.4       2.0 
+learning              -62.5      11.3 
+no_bias              -237.8      20.8 
+ideal_learner        -302.0      24.6 
+

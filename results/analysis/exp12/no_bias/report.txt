@@ -1,0 +1,86 @@
+Fit: results/fits/exp12/no_bias.rdata 
+Experiment: exp12  Model: no_bias  N = 26 
+# A tibble: 1 × 3
+  group label          n
+  <chr> <chr>      <int>
+1 Exp12 Undirected    26
+Estimated subject parameters: alpha, beta, lambda 
+
+== 1. Sampler diagnostics
+$num_divergent
+[1] 0 0 0 0
+
+$num_max_treedepth
+[1] 0 0 0 0
+
+$ebfmi
+[1] 0.7718228 0.7269662 0.7394961 0.7302774
+
+Total divergences: 0 of 4000 
+Mean step size by chain: 0.0659 0.0529 0.0462 0.0476 
+Mean leapfrog steps by chain: 66.2 70.5 91.5 79.2 
+
+== 2. Convergence (population parameters and estimated subject parameters)
+max Rhat: 1.0113  min ESS bulk: 416  min ESS tail: 877 
+Parameters with Rhat > 1.01 or ESS < 400: 1 
+# A tibble: 1 × 4
+  variable  rhat ess_bulk ess_tail
+  <chr>    <dbl>    <dbl>    <dbl>
+1 mu_pr[2]  1.01     416.     900.
+
+== 3. Population medians and standard deviations
+# A tibble: 6 × 4
+  variable    median   q2.5 q97.5
+  <chr>        <dbl>  <dbl> <dbl>
+1 mu_alpha    2.00   1.24   3.03 
+2 mu_beta     0.515  0.250  0.758
+3 mu_lambda   0.0808 0.0504 0.118
+4 sigma_pr[1] 1.03   0.728  1.51 
+5 sigma_pr[2] 0.626  0.469  0.873
+6 sigma_pr[3] 0.444  0.254  0.742
+sigma_pr follows alpha (log scale), beta, lambda (probit scale)
+
+== 6a. Choices of the reference colour by block of 40 trials
+# A tibble: 6 × 7
+  label      block observed pred_median pred_q2.5 pred_q97.5     ppp
+  <chr>      <dbl>    <dbl>       <dbl>     <dbl>      <dbl>   <dbl>
+1 Undirected     1    0.524       0.531     0.511      0.552 0.762  
+2 Undirected     2    0.570       0.536     0.516      0.557 0.00075
+3 Undirected     3    0.583       0.553     0.532      0.572 0.00175
+4 Undirected     4    0.588       0.537     0.515      0.557 0      
+5 Undirected     5    0.607       0.544     0.524      0.565 0      
+6 Undirected     6    0.617       0.557     0.537      0.576 0      
+
+== 6b. Accuracy: subjects outside the 95% predictive interval: 2 of 26 
+
+== 6c. Choices of the reference colour by bin of sample evidence E
+# A tibble: 5 × 8
+  label      E_bin      observed pred_median pred_q2.5 pred_q97.5     ppp
+  <chr>      <chr>         <dbl>       <dbl>     <dbl>      <dbl>   <dbl>
+1 Undirected E <= -1      0.0966      0.0662    0.0510     0.0825 0      
+2 Undirected -1 < E < 0   0.290       0.257     0.238      0.277  0.00075
+3 Undirected E = 0        0.621       0.524     0.481      0.567  0      
+4 Undirected 0 < E < 1    0.804       0.746     0.728      0.764  0      
+5 Undirected E >= 1       0.950       0.942     0.929      0.955  0.130  
+  n_trials
+     <int>
+1      921
+2     1668
+3      420
+4     1876
+5     1355
+
+== 8. LOO
+
+Computed from 4000 by 6240 log-likelihood matrix.
+
+         Estimate   SE
+elpd_loo  -2176.2 42.9
+p_loo        65.6  2.7
+looic      4352.5 85.9
+------
+MCSE of elpd_loo is 0.1.
+MCSE and ESS estimates assume MCMC draws (r_eff in [0.5, 1.9]).
+
+All Pareto k estimates are good (k < 0.7).
+See help('pareto-k-diagnostic') for details.
