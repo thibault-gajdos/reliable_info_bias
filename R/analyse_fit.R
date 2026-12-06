@@ -1,7 +1,7 @@
 ## Diagnostics, posterior summaries and posterior predictive checks for one fit.
-## Run from the project root, after fit_model.R:
-##   Rscript analyse_fit.R <experiment> <model>
-## Outputs: stan/results/analysis/<experiment>/<model>/ (report.txt, tables, figures)
+## Run from the project root, after R/fit_model.R:
+##   Rscript R/analyse_fit.R <experiment> <model>
+## Outputs: results/analysis/<experiment>/<model>/ (report.txt, tables, figures)
 
 suppressMessages({
   library(tidyverse)
@@ -17,9 +17,9 @@ args <- commandArgs(trailingOnly = TRUE)
 experiment <- if (length(args) >= 1) args[1] else "exp13"
 model      <- if (length(args) >= 2) args[2] else "constant_bias"
 
-fit_file <- file.path("stan/results/fits", experiment, paste0(model, ".rdata"))
-loo_file <- file.path("stan/results/loo", experiment, paste0(model, ".rdata"))
-out_dir  <- file.path("stan/results/analysis", experiment, model)
+fit_file <- file.path("results/fits", experiment, paste0(model, ".rdata"))
+loo_file <- file.path("results/loo", experiment, paste0(model, ".rdata"))
+out_dir  <- file.path("results/analysis", experiment, model)
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
 load(fit_file)  # fit, subjs, data_list, subj_info, model_info

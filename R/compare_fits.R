@@ -1,10 +1,10 @@
 ## Compare the models fitted to each experiment.
-## Run from the project root, after fit_model.R (and analyse_fit.R for the
+## Run from the project root, after R/fit_model.R (and R/analyse_fit.R for the
 ## bias table):
-##   Rscript compare_fits.R [experiment ...]
+##   Rscript R/compare_fits.R [experiment ...]
 ## Default experiments: exp11 exp12 exp13. Every model with a LOO file in
-## stan/results/loo/<experiment>/ is included.
-## Outputs: stan/results/comparison/
+## results/loo/<experiment>/ is included.
+## Outputs: results/comparison/
 ##   loo_comparison.txt   LOO of each model and differences with the best model,
 ##                        within each experiment
 ##   loo_comparison.csv   the same, as one table
@@ -20,7 +20,7 @@ stopifnot(dir.exists("stan"), dir.exists("data"))  # must run from the project r
 
 args <- commandArgs(trailingOnly = TRUE)
 experiments <- if (length(args) >= 1) args else c("exp11", "exp12", "exp13")
-out_dir <- "stan/results/comparison"
+out_dir <- "results/comparison"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 model_order <- c("no_bias", "constant_bias", "ideal_learner", "learning",
                  "learning_instruction", "learning_no_decay")
@@ -32,9 +32,9 @@ model_order <- c("no_bias", "constant_bias", "ideal_learner", "learning",
 loo_tab <- list()
 sink(file.path(out_dir, "loo_comparison.txt"), split = TRUE)
 for (e in experiments) {
-  f <- list.files(file.path("stan/results/loo", e), pattern = "\\.rdata$")
+  f <- list.files(file.path("results/loo", e), pattern = "\\.rdata$")
   if (length(f) == 0) next
-  L <- map(f, function(x) { env <- new.env(); load(file.path("stan/results/loo", e, x), envir = env); env$loo_result })
+  L <- map(f, function(x) { env <- new.env(); load(file.path("results/loo", e, x), envir = env); env$loo_result })
   names(L) <- sub("\\.rdata$", "", f)
   L <- L[order(match(names(L), model_order))]
   tab <- tibble(experiment = e, model = names(L),
@@ -62,7 +62,7 @@ write_csv(bind_rows(loo_tab), file.path(out_dir, "loo_comparison.csv"))
 ##################################################
 
 bias <- map_dfr(experiments, function(e) map_dfr(model_order, function(m) {
-  f <- file.path("stan/results/analysis", e, m, "constant_bias_by_label.csv")
+  f <- file.path("results/analysis", e, m, "constant_bias_by_label.csv")
   if (file.exists(f)) read_csv(f, show_col_types = FALSE) %>% mutate(experiment = e, model = m, .before = 1)
 }))
 if (nrow(bias) > 0) {

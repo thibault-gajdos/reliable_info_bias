@@ -1,6 +1,6 @@
 ## Fit one model to one experiment.
 ## Run from the project root:
-##   Rscript fit_model.R <experiment> <model> [adapt_delta]
+##   Rscript R/fit_model.R <experiment> <model> [adapt_delta]
 ## <experiment>: exp11 (Unaware and Aware subjects together), exp12, exp13
 ##   (True and Deceptive subjects together).
 ## <model>:
@@ -12,8 +12,8 @@
 ##   learning_no_decay     as learning_instruction in exp13 and as learning
 ##                         otherwise, with delta = 1
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
-## Outputs: stan/results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
-##   subj_info, model_info) and stan/results/loo/<experiment>/<model>.rdata.
+## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
+##   subj_info, model_info) and results/loo/<experiment>/<model>.rdata.
 
 library(tidyverse)
 library(posterior)
@@ -189,8 +189,8 @@ fit <- stan_model$sample(
 ## SAVE THE FIT, THEN LOO
 ##################################################
 
-fit_dir <- file.path("stan/results/fits", experiment)
-loo_dir <- file.path("stan/results/loo", experiment)
+fit_dir <- file.path("results/fits", experiment)
+loo_dir <- file.path("results/loo", experiment)
 dir.create(fit_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(loo_dir, recursive = TRUE, showWarnings = FALSE)
 model_info$model <- model
