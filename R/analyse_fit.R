@@ -135,7 +135,7 @@ ggsave(file.path(out_dir, "subject_parameters.png"), p_subj,
 ##################################################
 
 ## 1000 draws, equally spaced, are enough to show the correlations
-thin <- function(d) subset_draws(d, draw = round(seq(1, ndraws(d) / nchains(d), length.out = 250)))
+thin <- function(d) thin_draws(d, thin = max(1, niterations(d) %/% 250))
 png(file.path(out_dir, "pairs_population.png"), width = 1200, height = 1200, res = 120)
 print(mcmc_pairs(thin(fit$draws(mu_vars)), off_diag_args = list(size = 0.5, alpha = 0.3)))
 invisible(dev.off())
