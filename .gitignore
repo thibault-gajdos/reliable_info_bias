@@ -2,7 +2,13 @@
 .RData
 .Rhistory
 .Rapp.history
-# compiled Stan models and results
+renv/library/
+renv/staging/
+# compiled Stan models (only the .stan files are tracked)
 stan/*
 !stan/*.stan
+# fitted models: rebuilt by R/fit_model.R
+results/fits/
+# old multi-page pairs plots (replaced by pairs_subjects/)
+results/analysis/**/pairs_subjects.pdf
 Claude outputs/

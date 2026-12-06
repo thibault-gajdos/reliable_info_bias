@@ -134,22 +134,25 @@ ggsave(file.path(out_dir, "subject_parameters.png"), p_subj,
 ## 5. PAIRS PLOTS
 ##################################################
 
-np <- nuts_params(fit)
-png(file.path(out_dir, "pairs_population.png"), width = 1800, height = 1800, res = 150)
-print(mcmc_pairs(fit$draws(mu_vars), np = np, off_diag_args = list(size = 0.5, alpha = 0.3)))
+## 1000 draws, equally spaced, are enough to show the correlations
+thin <- function(d) subset_draws(d, draw = round(seq(1, ndraws(d) / nchains(d), length.out = 250)))
+png(file.path(out_dir, "pairs_population.png"), width = 1200, height = 1200, res = 120)
+print(mcmc_pairs(thin(fit$draws(mu_vars)), off_diag_args = list(size = 0.5, alpha = 0.3)))
 invisible(dev.off())
-png(file.path(out_dir, "pairs_population_unconstrained.png"), width = 2400, height = 2400, res = 150)
-print(mcmc_pairs(fit$draws(hyper_vars), np = np, off_diag_args = list(size = 0.5, alpha = 0.3)))
+png(file.path(out_dir, "pairs_population_unconstrained.png"), width = 1600, height = 1600, res = 120)
+print(mcmc_pairs(thin(fit$draws(hyper_vars)), off_diag_args = list(size = 0.5, alpha = 0.3)))
 invisible(dev.off())
-pdf(file.path(out_dir, "pairs_subjects.pdf"), width = 10, height = 10)
+dir.create(file.path(out_dir, "pairs_subjects"), showWarnings = FALSE)
 for (n in 1:N) {
   v <- sprintf("params[%d,%d]", n, k_of(est_pars))
-  print(mcmc_pairs(subset_draws(fit$draws("params"), variable = v),
+  png(file.path(out_dir, "pairs_subjects", sprintf("subject_%02d.png", n)),
+      width = 900, height = 900, res = 110)
+  print(mcmc_pairs(thin(subset_draws(fit$draws("params"), variable = v)),
                    off_diag_args = list(size = 0.5, alpha = 0.3)))
   grid::grid.text(sprintf("Subject %d (%s), %s", n, subjs[n], label[n]),
                   y = 0.99, gp = grid::gpar(fontsize = 10))
+  invisible(dev.off())
 }
-invisible(dev.off())
 
 ##################################################
 ## 6. POSTERIOR PREDICTIVE CHECKS
