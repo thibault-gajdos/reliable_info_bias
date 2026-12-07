@@ -9,7 +9,7 @@ library(loo)
 ##################################################
 ## PREPARE THE DATA
 ##################################################
-load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_deceptive_exp13.rdata")
+load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_aware_exp12.rdata")
 
 ## Response coding:
 ## If ResponseButtonOrder = 1: blue -> 1, red -> 0
@@ -22,10 +22,10 @@ load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_de
 data <- data %>%
   mutate(
     choice = case_when(
-      ResponseButtonOrder == 1 & Response == 0 ~ 2,
-      ResponseButtonOrder == 1 & Response == 1 ~ 1,
-      ResponseButtonOrder == 0 & Response == 0 ~ 1,
-      ResponseButtonOrder == 0 & Response == 1 ~ 2,
+      Manipulation_ResponseButtonOrder == 1 & Response == 0 ~ 2,
+      Manipulation_ResponseButtonOrder == 1 & Response == 1 ~ 1,
+      Manipulation_ResponseButtonOrder == 0 & Response == 0 ~ 1,
+      Manipulation_ResponseButtonOrder == 0 & Response == 1 ~ 2,
       TRUE ~ NA_real_
     )
   ) %>%
@@ -52,10 +52,10 @@ mutate(
   ## CorrectResponse is button-coded, so it must also
   ## be converted into the objectively correct colour.
   feedback = case_when(
-    ResponseButtonOrder == 1 & CorrectResponse == 1 ~ 1L, # Blue
-    ResponseButtonOrder == 1 & CorrectResponse == 0 ~ 0L, # Red
-    ResponseButtonOrder == 0 & CorrectResponse == 0 ~ 1L, # Blue
-    ResponseButtonOrder == 0 & CorrectResponse == 1 ~ 0L, # Red
+    Manipulation_ResponseButtonOrder == 1 & CorrectResponse == 1 ~ 1L, # Blue
+    Manipulation_ResponseButtonOrder == 1 & CorrectResponse == 0 ~ 0L, # Red
+    Manipulation_ResponseButtonOrder == 0 & CorrectResponse == 0 ~ 1L, # Blue
+    Manipulation_ResponseButtonOrder == 0 & CorrectResponse == 1 ~ 0L, # Red
     TRUE ~ NA_integer_
   )
 )
@@ -188,19 +188,19 @@ dir.create("./results/loo/exp11_unaware/", recursive = TRUE, showWarnings = FALS
 
 save(
   fit,
-  file = "./results/fits/exp11_unaware/learning_deceptive_exp13.rdata"
+  file = "./results/fits/exp11_unaware/learning_aware_exp12.rdata"
 )
 
 save(
   loo_result,
-  file = "./results/loo/exp11_unaware/learning_deceptive_exp13.rdata"
+  file = "./results/loo/exp11_unaware/learning_aware_exp12.rdata"
 )
 
 cat("\nSaved fit to:\n")
-cat("./results/fits/exp11_unaware/learning_deceptive_exp13.rdata\n")
+cat("./results/fits/exp11_unaware/learning_aware_exp12.rdata\n")
 
 cat("\nSaved LOO to:\n")
-cat("./results/loo/exp11_unaware/learning_deceptive_exp13.rdata\n")
+cat("./results/loo/exp11_unaware/learning_aware_exp12.rdata\n")
 
 
 
@@ -237,7 +237,7 @@ library(loo)
 # "exp13_truthful", "exp13_deceptive"
 
 group_name <- "exp13_truthful"
-model_name <- "learning_2channels_instr_nobeta0"
+model_name <- "learning_2channel_instr"
 
 load("/Users/bty615/Documents/GitHub/reliable_info_bias/data/data_priorbelief_truthful_exp13.rdata")
 

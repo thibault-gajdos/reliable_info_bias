@@ -1,0 +1,25 @@
+"group","model","elpd_loo","elpd_diff","se_diff","trials","order_verified"
+"Implicit Unaware","learning_2channels",-1454.22914490549,0,0,4800,FALSE
+"Implicit Unaware","learning_2channels_instr_nobeta0",-1458.47811980967,-4.24897490417029,3.05652344629351,4800,FALSE
+"Implicit Unaware","simple",-1465.88605508755,-11.6569101820468,5.48414119611916,4800,FALSE
+"Implicit Unaware","learning",-1482.38309196683,-28.1539470613356,9.42634368251662,4800,FALSE
+"Implicit Aware","learning_2channels",-2934.12648838244,0,0,7680,FALSE
+"Implicit Aware","learning_2channels_instr_nobeta0",-2942.41233914371,-8.2858507612732,5.20990778391662,7680,FALSE
+"Implicit Aware","learning",-3007.49898090987,-73.3724925274402,13.1031058529495,7680,FALSE
+"Implicit Aware","simple",-3101.5716108752,-167.445122492769,17.7015596196303,7680,FALSE
+"Explicit Undirected","learning_2channels",-2122.58101413837,0,0,6240,FALSE
+"Explicit Undirected","learning_2channels_instr_nobeta0",-2122.91030532047,-0.329291182108527,1.98131084493539,6240,FALSE
+"Explicit Undirected","learning",-2142.68898886095,-20.1079747225826,7.22039426226204,6240,FALSE
+"Explicit Undirected","simple",-2175.42066093027,-52.8396467919016,10.4500084528073,6240,FALSE
+"Explicit True","learning_2channel_instr",-1816.48557609981,0,0,6000,FALSE
+"Explicit True","learning_2channels_instr_nobeta0",-1816.93741866886,-0.451842569044749,3.6877051711065,6000,FALSE
+"Explicit True","learning_2channel_instr_beta0redblue",-1818.69858597566,-2.21300987583961,2.39622461471042,6000,FALSE
+"Explicit True","learning_2channels",-1820.12001944857,-3.63444334875297,2.17309341154649,6000,FALSE
+"Explicit True","learning",-1881.18846115365,-64.7028850538333,11.1070591748354,6000,FALSE
+"Explicit True","simple",-1998.18572708371,-181.700150983886,17.9666818836363,6000,FALSE
+"Explicit Deceptive","learning_2channel_instr",-2054.77664920938,0,0,5760,FALSE
+"Explicit Deceptive","learning_2channel_instr_beta0redblue",-2055.27641102367,-0.499761814297297,0.952047699020688,5760,FALSE
+"Explicit Deceptive","learning_2channels",-2055.5386319356,-0.761982726236728,1.10937689027415,5760,FALSE
+"Explicit Deceptive","learning_2channels_instr_nobeta0",-2101.99447327945,-47.2178240700732,9.48333646453498,5760,FALSE
+"Explicit Deceptive","simple",-2110.73917922622,-55.9625300168355,10.2278323713714,5760,FALSE
+"Explicit Deceptive","learning",-2216.81632410925,-162.039674899869,19.0769613883023,5760,FALSE

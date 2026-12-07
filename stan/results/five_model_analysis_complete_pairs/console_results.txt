@@ -1,0 +1,1340 @@
+
+==============================================================================
+1. FIT AVAILABILITY (all groups and models)
+==============================================================================
+# A tibble: 25 × 4
+   group model                            filename                                              
+   <chr> <chr>                            <chr>                                                 
+ 1 IU    simple                           simple_unaware_exp11.rdata                            
+ 2 IA    simple                           simple_aware_exp11.rdata                              
+ 3 EU    simple                           simple_aware_exp12.rdata                              
+ 4 ET    simple                           simple_truthful_exp13.rdata                           
+ 5 ED    simple                           simple_deceptive_exp13.rdata                          
+ 6 IU    learning                         learning_unaware_exp11.rdata                          
+ 7 IA    learning                         learning_aware_exp11.rdata                            
+ 8 EU    learning                         learning_aware_exp12.rdata                            
+ 9 ET    learning                         learning_truthful_exp13.rdata                         
+10 ED    learning                         learning_deceptive_exp13.rdata                        
+11 IU    learning_2channels               learning_2channels_unaware_exp11.rdata                
+12 IA    learning_2channels               learning_2channels_aware_exp11.rdata                  
+13 EU    learning_2channels               learning_2channels_aware_exp12.rdata                  
+14 ET    learning_2channels               learning_2channels_truthful_exp13.rdata               
+15 ED    learning_2channels               learning_2channels_deceptive_exp13.rdata              
+16 IU    learning_2channel_instr          learning_2channel_instr_unaware_exp11.rdata           
+17 IA    learning_2channel_instr          learning_2channel_instr_aware_exp11.rdata             
+18 EU    learning_2channel_instr          learning_2channel_instr_aware_exp12.rdata             
+19 ET    learning_2channel_instr          learning_2channel_instr_truthful_exp13.rdata          
+20 ED    learning_2channel_instr          learning_2channel_instr_deceptive_exp13.rdata         
+21 IU    learning_2channels_instr_nobeta0 learning_2channels_instr_nobeta0_unaware_exp11.rdata  
+22 IA    learning_2channels_instr_nobeta0 learning_2channels_instr_nobeta0_aware_exp11.rdata    
+23 EU    learning_2channels_instr_nobeta0 learning_2channels_instr_nobeta0_aware_exp12.rdata    
+24 ET    learning_2channels_instr_nobeta0 learning_2channels_instr_nobeta0_truthful_exp13.rdata 
+25 ED    learning_2channels_instr_nobeta0 learning_2channels_instr_nobeta0_deceptive_exp13.rdata
+   exists
+   <lgl> 
+ 1 TRUE  
+ 2 TRUE  
+ 3 TRUE  
+ 4 TRUE  
+ 5 TRUE  
+ 6 TRUE  
+ 7 TRUE  
+ 8 TRUE  
+ 9 TRUE  
+10 TRUE  
+11 TRUE  
+12 TRUE  
+13 TRUE  
+14 TRUE  
+15 TRUE  
+16 TRUE  
+17 TRUE  
+18 TRUE  
+19 TRUE  
+20 TRUE  
+21 TRUE  
+22 TRUE  
+23 TRUE  
+24 TRUE  
+25 TRUE  
+
+==============================================================================
+2. CONVERGENCE: MAIN MODEL (R-hat, ESS, divergences, E-BFMI)
+==============================================================================
+# A tibble: 5 × 12
+  group model                   exists chains max_rhat min_bulk_ess min_tail_ess flagged
+  <chr> <chr>                   <lgl>   <int> <chr>           <dbl>        <dbl>   <int>
+1 IU    learning_2channel_instr TRUE        4 1.0048           634.         941.       0
+2 IA    learning_2channel_instr TRUE        4 1.0090           463.         893.       0
+3 EU    learning_2channel_instr TRUE        4 1.0180           341.         488.       3
+4 ET    learning_2channel_instr TRUE        4 1.0147           446.         254.       7
+5 ED    learning_2channel_instr TRUE        4 1.0059           494.         790.       0
+  divergences treedepth_hits min_ebfmi status
+        <dbl>          <int>     <dbl> <chr> 
+1           0              0     0.716 Pass  
+2           4              0     0.667 Check 
+3           0              0     0.702 Check 
+4           0              0     0.715 Check 
+5           1              0     0.687 Check 
+
+==============================================================================
+3. CONVERGENCE: ALL OTHER MODELS
+==============================================================================
+# A tibble: 20 × 12
+   group model                            exists chains max_rhat min_bulk_ess min_tail_ess
+   <chr> <chr>                            <lgl>   <int> <chr>           <dbl>        <dbl>
+ 1 IU    simple                           TRUE        4 1.0046           713.        1513.
+ 2 IA    simple                           TRUE        4 1.0064           487.         816.
+ 3 EU    simple                           TRUE        4 1.0073           486.         842.
+ 4 ET    simple                           TRUE        4 1.0074           754.        1288.
+ 5 ED    simple                           TRUE        4 1.0072           384.         728.
+ 6 IU    learning                         TRUE        4 1.0043           761.        1282.
+ 7 IA    learning                         TRUE        4 1.0104           412.         945.
+ 8 EU    learning                         TRUE        4 1.0107           437.         968.
+ 9 ET    learning                         TRUE        4 1.0053           654.         945.
+10 ED    learning                         TRUE        4 1.0126           465.         623.
+11 IU    learning_2channels               TRUE        4 1.0054           658.         664.
+12 IA    learning_2channels               TRUE        4 1.0083           551.         670.
+13 EU    learning_2channels               TRUE        4 1.0096           463.         551.
+14 ET    learning_2channels               TRUE        4 1.0102           668.        1582.
+15 ED    learning_2channels               TRUE        4 1.0073           616.        1209.
+16 IU    learning_2channels_instr_nobeta0 TRUE        4 1.0065           557.        1005.
+17 IA    learning_2channels_instr_nobeta0 TRUE        4 1.0062           578.         464.
+18 EU    learning_2channels_instr_nobeta0 TRUE        4 1.0115           442.         757.
+19 ET    learning_2channels_instr_nobeta0 TRUE        4 1.0138           504.        1133.
+20 ED    learning_2channels_instr_nobeta0 TRUE        4 1.0112           567.         992.
+   flagged divergences treedepth_hits min_ebfmi status
+     <int>       <dbl>          <int>     <dbl> <chr> 
+ 1       0           0              0     0.726 Pass  
+ 2       0           0              0     0.652 Pass  
+ 3       0           0              0     0.700 Pass  
+ 4       0           0              0     0.718 Pass  
+ 5       2           0              0     0.656 Check 
+ 6       0           0              0     0.700 Pass  
+ 7       2           0              0     0.635 Check 
+ 8       2           0              0     0.628 Check 
+ 9       0           0              0     0.678 Pass  
+10       2           0              0     0.720 Check 
+11       0           0              0     0.798 Pass  
+12       0           0              0     0.713 Pass  
+13       0           0              0     0.725 Pass  
+14       2           0              0     0.739 Check 
+15       0           0              0     0.691 Pass  
+16       0           0              0     0.697 Pass  
+17       0           0              0     0.693 Pass  
+18       3           0              0     0.632 Check 
+19       2           0              0     0.759 Check 
+20       2           0              0     0.720 Check 
+
+==============================================================================
+4. FLAGGED PARAMETERS (exact diagnostic values)
+==============================================================================
+# A tibble: 27 × 7
+   variable        rhat   ess_bulk ess_tail group model                            flag 
+   <chr>           <chr>     <dbl>    <dbl> <chr> <chr>                            <lgl>
+ 1 mu_pr[2]        1.0072     384.     728. ED    simple                           TRUE 
+ 2 mu_beta         1.0072     384.     728. ED    simple                           TRUE 
+ 3 mu_pr[2]        1.0104     455.     945. IA    learning                         TRUE 
+ 4 mu_beta         1.0104     455.     945. IA    learning                         TRUE 
+ 5 mu_pr[2]        1.0107     437.     968. EU    learning                         TRUE 
+ 6 mu_beta         1.0107     437.     968. EU    learning                         TRUE 
+ 7 mu_pr[1]        1.0126     465.    1350. ED    learning                         TRUE 
+ 8 mu_alpha        1.0126     465.    1350. ED    learning                         TRUE 
+ 9 mu_pr[6]        1.0102     668.    1610. ET    learning_2channels               TRUE 
+10 mu_delta        1.0102     668.    1610. ET    learning_2channels               TRUE 
+11 mu_pr[6]        1.0108     579.     488. EU    learning_2channel_instr          TRUE 
+12 sigma_pr[5]     1.0180     341.     655. EU    learning_2channel_instr          TRUE 
+13 mu_delta        1.0108     579.     488. EU    learning_2channel_instr          TRUE 
+14 mu_pr[4]        1.0104     608.     316. ET    learning_2channel_instr          TRUE 
+15 mu_pr[5]        1.0147     493.     305. ET    learning_2channel_instr          TRUE 
+16 mu_pr[6]        1.0142     543.     393. ET    learning_2channel_instr          TRUE 
+17 sigma_pr[5]     1.0098     446.     254. ET    learning_2channel_instr          TRUE 
+18 mu_delta        1.0142     543.     393. ET    learning_2channel_instr          TRUE 
+19 mu_alpha0       1.0104     608.     316. ET    learning_2channel_instr          TRUE 
+20 mu_beta0        1.0147     493.     305. ET    learning_2channel_instr          TRUE 
+21 mu_pr[1]        1.0115     536.     938. EU    learning_2channels_instr_nobeta0 TRUE 
+22 param_raw[24,1] 1.0107     655.    1366. EU    learning_2channels_instr_nobeta0 TRUE 
+23 mu_alpha        1.0115     536.     938. EU    learning_2channels_instr_nobeta0 TRUE 
+24 mu_pr[2]        1.0138     504.    1133. ET    learning_2channels_instr_nobeta0 TRUE 
+25 mu_beta         1.0138     504.    1133. ET    learning_2channels_instr_nobeta0 TRUE 
+26 mu_pr[2]        1.0112     567.     992. ED    learning_2channels_instr_nobeta0 TRUE 
+27 mu_beta         1.0112     567.     992. ED    learning_2channels_instr_nobeta0 TRUE 
+
+==============================================================================
+5. SAMPLER DIAGNOSTICS BY CHAIN
+==============================================================================
+# A tibble: 100 × 5
+    num_divergent num_max_treedepth ebfmi group model                           
+            <dbl>             <int> <dbl> <chr> <chr>                           
+  1             0                 0 0.727 IU    simple                          
+  2             0                 0 0.765 IU    simple                          
+  3             0                 0 0.774 IU    simple                          
+  4             0                 0 0.726 IU    simple                          
+  5             0                 0 0.700 IA    simple                          
+  6             0                 0 0.652 IA    simple                          
+  7             0                 0 0.694 IA    simple                          
+  8             0                 0 0.676 IA    simple                          
+  9             0                 0 0.700 EU    simple                          
+ 10             0                 0 0.728 EU    simple                          
+ 11             0                 0 0.713 EU    simple                          
+ 12             0                 0 0.700 EU    simple                          
+ 13             0                 0 0.795 ET    simple                          
+ 14             0                 0 0.758 ET    simple                          
+ 15             0                 0 0.722 ET    simple                          
+ 16             0                 0 0.718 ET    simple                          
+ 17             0                 0 0.656 ED    simple                          
+ 18             0                 0 0.679 ED    simple                          
+ 19             0                 0 0.671 ED    simple                          
+ 20             0                 0 0.686 ED    simple                          
+ 21             0                 0 0.742 IU    learning                        
+ 22             0                 0 0.727 IU    learning                        
+ 23             0                 0 0.757 IU    learning                        
+ 24             0                 0 0.700 IU    learning                        
+ 25             0                 0 0.714 IA    learning                        
+ 26             0                 0 0.666 IA    learning                        
+ 27             0                 0 0.783 IA    learning                        
+ 28             0                 0 0.635 IA    learning                        
+ 29             0                 0 0.698 EU    learning                        
+ 30             0                 0 0.776 EU    learning                        
+ 31             0                 0 0.628 EU    learning                        
+ 32             0                 0 0.668 EU    learning                        
+ 33             0                 0 0.794 ET    learning                        
+ 34             0                 0 0.678 ET    learning                        
+ 35             0                 0 0.681 ET    learning                        
+ 36             0                 0 0.813 ET    learning                        
+ 37             0                 0 0.720 ED    learning                        
+ 38             0                 0 0.809 ED    learning                        
+ 39             0                 0 0.803 ED    learning                        
+ 40             0                 0 0.747 ED    learning                        
+ 41             0                 0 0.809 IU    learning_2channels              
+ 42             0                 0 0.836 IU    learning_2channels              
+ 43             0                 0 0.801 IU    learning_2channels              
+ 44             0                 0 0.798 IU    learning_2channels              
+ 45             0                 0 0.713 IA    learning_2channels              
+ 46             0                 0 0.770 IA    learning_2channels              
+ 47             0                 0 0.727 IA    learning_2channels              
+ 48             0                 0 0.720 IA    learning_2channels              
+ 49             0                 0 0.809 EU    learning_2channels              
+ 50             0                 0 0.729 EU    learning_2channels              
+ 51             0                 0 0.725 EU    learning_2channels              
+ 52             0                 0 0.758 EU    learning_2channels              
+ 53             0                 0 0.796 ET    learning_2channels              
+ 54             0                 0 0.739 ET    learning_2channels              
+ 55             0                 0 0.779 ET    learning_2channels              
+ 56             0                 0 0.754 ET    learning_2channels              
+ 57             0                 0 0.691 ED    learning_2channels              
+ 58             0                 0 0.769 ED    learning_2channels              
+ 59             0                 0 0.734 ED    learning_2channels              
+ 60             0                 0 0.779 ED    learning_2channels              
+ 61             0                 0 0.716 IU    learning_2channel_instr         
+ 62             0                 0 0.758 IU    learning_2channel_instr         
+ 63             0                 0 0.748 IU    learning_2channel_instr         
+ 64             0                 0 0.739 IU    learning_2channel_instr         
+ 65             2                 0 0.667 IA    learning_2channel_instr         
+ 66             1                 0 0.678 IA    learning_2channel_instr         
+ 67             0                 0 0.679 IA    learning_2channel_instr         
+ 68             1                 0 0.696 IA    learning_2channel_instr         
+ 69             0                 0 0.730 EU    learning_2channel_instr         
+ 70             0                 0 0.713 EU    learning_2channel_instr         
+ 71             0                 0 0.702 EU    learning_2channel_instr         
+ 72             0                 0 0.720 EU    learning_2channel_instr         
+ 73             0                 0 0.878 ET    learning_2channel_instr         
+ 74             0                 0 0.793 ET    learning_2channel_instr         
+ 75             0                 0 0.715 ET    learning_2channel_instr         
+ 76             0                 0 0.736 ET    learning_2channel_instr         
+ 77             0                 0 0.755 ED    learning_2channel_instr         
+ 78             0                 0 0.687 ED    learning_2channel_instr         
+ 79             0                 0 0.766 ED    learning_2channel_instr         
+ 80             1                 0 0.687 ED    learning_2channel_instr         
+ 81             0                 0 0.697 IU    learning_2channels_instr_nobeta0
+ 82             0                 0 0.709 IU    learning_2channels_instr_nobeta0
+ 83             0                 0 0.743 IU    learning_2channels_instr_nobeta0
+ 84             0                 0 0.847 IU    learning_2channels_instr_nobeta0
+ 85             0                 0 0.737 IA    learning_2channels_instr_nobeta0
+ 86             0                 0 0.747 IA    learning_2channels_instr_nobeta0
+ 87             0                 0 0.699 IA    learning_2channels_instr_nobeta0
+ 88             0                 0 0.693 IA    learning_2channels_instr_nobeta0
+ 89             0                 0 0.632 EU    learning_2channels_instr_nobeta0
+ 90             0                 0 0.756 EU    learning_2channels_instr_nobeta0
+ 91             0                 0 0.767 EU    learning_2channels_instr_nobeta0
+ 92             0                 0 0.683 EU    learning_2channels_instr_nobeta0
+ 93             0                 0 0.759 ET    learning_2channels_instr_nobeta0
+ 94             0                 0 0.824 ET    learning_2channels_instr_nobeta0
+ 95             0                 0 0.778 ET    learning_2channels_instr_nobeta0
+ 96             0                 0 0.774 ET    learning_2channels_instr_nobeta0
+ 97             0                 0 0.859 ED    learning_2channels_instr_nobeta0
+ 98             0                 0 0.720 ED    learning_2channels_instr_nobeta0
+ 99             0                 0 0.752 ED    learning_2channels_instr_nobeta0
+100             0                 0 0.730 ED    learning_2channels_instr_nobeta0
+
+==============================================================================
+6. MAIN MODEL: POPULATION MEDIANS [95% CrI]
+==============================================================================
+# A tibble: 5 × 9
+  model                   group mu_alpha             mu_beta              mu_lambda           
+  <chr>                   <fct> <chr>                <chr>                <chr>               
+1 learning_2channel_instr IU    3.704 [2.409, 4.993] 0.640 [0.376, 0.905] 0.071 [0.040, 0.103]
+2 learning_2channel_instr IA    2.611 [1.592, 3.761] 0.342 [0.183, 0.507] 0.055 [0.029, 0.087]
+3 learning_2channel_instr EU    2.843 [1.626, 4.237] 0.553 [0.291, 0.815] 0.080 [0.050, 0.118]
+4 learning_2channel_instr ET    4.130 [2.951, 5.190] 0.398 [0.188, 0.606] 0.044 [0.019, 0.072]
+5 learning_2channel_instr ED    2.431 [1.509, 3.498] 0.646 [0.369, 0.952] 0.059 [0.014, 0.149]
+  mu_delta             mu_alpha0            mu_beta0              ratio               
+  <chr>                <chr>                <chr>                 <chr>               
+1 0.313 [0.018, 0.766] 0.275 [0.087, 0.474] 0.113 [-0.026, 0.248] 0.075 [0.024, 0.144]
+2 0.870 [0.505, 0.978] 0.472 [0.166, 0.750] 0.044 [-0.154, 0.235] 0.179 [0.059, 0.359]
+3 0.957 [0.381, 0.998] 0.565 [0.251, 0.800] 0.067 [-0.079, 0.210] 0.195 [0.080, 0.386]
+4 0.637 [0.044, 0.996] 0.107 [0.004, 0.622] 0.567 [0.151, 0.817]  0.026 [0.001, 0.160]
+5 0.755 [0.107, 0.992] 0.162 [0.015, 0.470] 0.254 [0.032, 0.503]  0.067 [0.006, 0.215]
+
+==============================================================================
+7. OTHER MODELS: POPULATION MEDIANS [95% CrI]
+==============================================================================
+# A tibble: 20 × 9
+   model                            group mu_alpha             mu_beta             
+   <chr>                            <fct> <chr>                <chr>               
+ 1 learning                         IU    3.877 [2.474, 5.108] 0.678 [0.400, 0.955]
+ 2 learning                         IA    2.615 [1.571, 3.825] 0.340 [0.177, 0.500]
+ 3 learning                         EU    2.981 [1.622, 4.296] 0.560 [0.313, 0.823]
+ 4 learning                         ET    3.943 [2.787, 5.078] 0.369 [0.178, 0.564]
+ 5 learning                         ED    2.387 [1.442, 3.447] 0.655 [0.384, 0.941]
+ 6 learning_2channels               IU    3.718 [2.310, 4.965] 0.635 [0.367, 0.902]
+ 7 learning_2channels               IA    2.611 [1.498, 3.867] 0.340 [0.174, 0.498]
+ 8 learning_2channels               EU    2.910 [1.644, 4.296] 0.548 [0.285, 0.801]
+ 9 learning_2channels               ET    4.124 [2.975, 5.221] 0.401 [0.198, 0.607]
+10 learning_2channels               ED    2.401 [1.493, 3.479] 0.655 [0.382, 0.930]
+11 learning_2channels_instr_nobeta0 IU    3.729 [2.423, 5.034] 0.639 [0.371, 0.923]
+12 learning_2channels_instr_nobeta0 IA    2.596 [1.563, 3.821] 0.351 [0.175, 0.525]
+13 learning_2channels_instr_nobeta0 EU    2.899 [1.675, 4.363] 0.548 [0.285, 0.809]
+14 learning_2channels_instr_nobeta0 ET    4.094 [2.930, 5.176] 0.400 [0.193, 0.604]
+15 learning_2channels_instr_nobeta0 ED    2.276 [1.419, 3.288] 0.624 [0.332, 0.883]
+16 simple                           IU    3.709 [2.399, 4.922] 0.627 [0.375, 0.890]
+17 simple                           IA    2.518 [1.517, 3.636] 0.305 [0.158, 0.458]
+18 simple                           EU    2.849 [1.656, 4.170] 0.544 [0.298, 0.808]
+19 simple                           ET    3.792 [2.749, 4.844] 0.337 [0.161, 0.522]
+20 simple                           ED    2.275 [1.438, 3.312] 0.616 [0.352, 0.891]
+   mu_lambda            mu_delta             mu_alpha0            mu_beta0              
+   <chr>                <chr>                <chr>                <chr>                 
+ 1 0.067 [0.038, 0.103] 0.558 [0.212, 0.865] <NA>                 <NA>                  
+ 2 0.058 [0.031, 0.089] 0.867 [0.615, 0.975] <NA>                 <NA>                  
+ 3 0.083 [0.051, 0.119] 0.956 [0.829, 0.995] <NA>                 <NA>                  
+ 4 0.044 [0.021, 0.071] 0.992 [0.959, 1.000] <NA>                 <NA>                  
+ 5 0.067 [0.019, 0.170] 0.471 [0.152, 0.800] <NA>                 <NA>                  
+ 6 0.069 [0.040, 0.102] 0.313 [0.019, 0.777] 0.278 [0.085, 0.476] 0.109 [-0.033, 0.242] 
+ 7 0.055 [0.026, 0.087] 0.876 [0.496, 0.982] 0.475 [0.185, 0.750] 0.049 [-0.150, 0.239] 
+ 8 0.081 [0.051, 0.116] 0.959 [0.426, 0.998] 0.560 [0.246, 0.785] 0.067 [-0.082, 0.211] 
+ 9 0.044 [0.019, 0.073] 0.977 [0.265, 0.999] 0.494 [0.033, 0.980] 0.144 [-0.126, 0.420] 
+10 0.060 [0.015, 0.158] 0.562 [0.056, 0.949] 0.090 [0.005, 0.282] -0.008 [-0.240, 0.221]
+11 0.069 [0.039, 0.103] 0.416 [0.037, 0.860] 0.293 [0.092, 0.499] <NA>                  
+12 0.055 [0.028, 0.088] 0.933 [0.705, 0.993] 0.478 [0.212, 0.798] <NA>                  
+13 0.080 [0.051, 0.118] 0.977 [0.848, 0.999] 0.575 [0.337, 0.803] <NA>                  
+14 0.043 [0.020, 0.070] 0.995 [0.977, 1.000] 0.840 [0.455, 1.300] <NA>                  
+15 0.064 [0.017, 0.157] 0.825 [0.190, 0.992] 0.023 [0.001, 0.127] <NA>                  
+16 0.069 [0.041, 0.101] <NA>                 <NA>                 <NA>                  
+17 0.057 [0.029, 0.088] <NA>                 <NA>                 <NA>                  
+18 0.081 [0.051, 0.116] <NA>                 <NA>                 <NA>                  
+19 0.046 [0.021, 0.074] <NA>                 <NA>                 <NA>                  
+20 0.065 [0.016, 0.159] <NA>                 <NA>                 <NA>                  
+   ratio               
+   <chr>               
+ 1 <NA>                
+ 2 <NA>                
+ 3 <NA>                
+ 4 <NA>                
+ 5 <NA>                
+ 6 0.076 [0.023, 0.153]
+ 7 0.179 [0.066, 0.360]
+ 8 0.192 [0.083, 0.375]
+ 9 0.119 [0.008, 0.257]
+10 0.038 [0.002, 0.124]
+11 0.079 [0.024, 0.155]
+12 0.186 [0.077, 0.370]
+13 0.198 [0.105, 0.371]
+14 0.208 [0.108, 0.359]
+15 0.010 [0.000, 0.060]
+16 <NA>                
+17 <NA>                
+18 <NA>                
+19 <NA>                
+20 <NA>                
+
+==============================================================================
+7b. REFERENCE VALUE COMPARISONS (alpha, beta, beta0, ratio)
+==============================================================================
+# A tibble: 75 × 9
+   model                            group parameter reference probability_above
+   <chr>                            <fct> <fct>         <dbl>             <dbl>
+ 1 learning                         IU    mu_alpha          1            1     
+ 2 learning                         IU    mu_beta           0            1     
+ 3 learning                         IA    mu_alpha          1            0.999 
+ 4 learning                         IA    mu_beta           0            1     
+ 5 learning                         EU    mu_alpha          1            0.996 
+ 6 learning                         EU    mu_beta           0            1     
+ 7 learning                         ET    mu_alpha          1            1     
+ 8 learning                         ET    mu_beta           0            1.000 
+ 9 learning                         ED    mu_alpha          1            0.999 
+10 learning                         ED    mu_beta           0            1     
+11 learning_2channel_instr          IU    mu_alpha          1            1     
+12 learning_2channel_instr          IU    mu_beta           0            1     
+13 learning_2channel_instr          IU    mu_beta0          0            0.950 
+14 learning_2channel_instr          IU    ratio             1            0     
+15 learning_2channel_instr          IA    mu_alpha          1            0.999 
+16 learning_2channel_instr          IA    mu_beta           0            1     
+17 learning_2channel_instr          IA    mu_beta0          0            0.680 
+18 learning_2channel_instr          IA    ratio             1            0     
+19 learning_2channel_instr          EU    mu_alpha          1            0.999 
+20 learning_2channel_instr          EU    mu_beta           0            1     
+21 learning_2channel_instr          EU    mu_beta0          0            0.827 
+22 learning_2channel_instr          EU    ratio             1            0     
+23 learning_2channel_instr          ET    mu_alpha          1            1     
+24 learning_2channel_instr          ET    mu_beta           0            1     
+25 learning_2channel_instr          ET    mu_beta0          0            0.992 
+26 learning_2channel_instr          ET    ratio             1            0     
+27 learning_2channel_instr          ED    mu_alpha          1            0.998 
+28 learning_2channel_instr          ED    mu_beta           0            1     
+29 learning_2channel_instr          ED    mu_beta0          0            0.987 
+30 learning_2channel_instr          ED    ratio             1            0     
+31 learning_2channels               IU    mu_alpha          1            1     
+32 learning_2channels               IU    mu_beta           0            1.000 
+33 learning_2channels               IU    mu_beta0          0            0.943 
+34 learning_2channels               IU    ratio             1            0     
+35 learning_2channels               IA    mu_alpha          1            1.000 
+36 learning_2channels               IA    mu_beta           0            1     
+37 learning_2channels               IA    mu_beta0          0            0.688 
+38 learning_2channels               IA    ratio             1            0     
+39 learning_2channels               EU    mu_alpha          1            0.999 
+40 learning_2channels               EU    mu_beta           0            1.000 
+41 learning_2channels               EU    mu_beta0          0            0.832 
+42 learning_2channels               EU    ratio             1            0.0005
+43 learning_2channels               ET    mu_alpha          1            1     
+44 learning_2channels               ET    mu_beta           0            0.999 
+45 learning_2channels               ET    mu_beta0          0            0.849 
+46 learning_2channels               ET    ratio             1            0     
+47 learning_2channels               ED    mu_alpha          1            1.000 
+48 learning_2channels               ED    mu_beta           0            1     
+49 learning_2channels               ED    mu_beta0          0            0.472 
+50 learning_2channels               ED    ratio             1            0     
+51 learning_2channels_instr_nobeta0 IU    mu_alpha          1            1     
+52 learning_2channels_instr_nobeta0 IU    mu_beta           0            1.000 
+53 learning_2channels_instr_nobeta0 IU    ratio             1            0     
+54 learning_2channels_instr_nobeta0 IA    mu_alpha          1            1.000 
+55 learning_2channels_instr_nobeta0 IA    mu_beta           0            1.000 
+56 learning_2channels_instr_nobeta0 IA    ratio             1            0     
+57 learning_2channels_instr_nobeta0 EU    mu_alpha          1            1.000 
+58 learning_2channels_instr_nobeta0 EU    mu_beta           0            1     
+59 learning_2channels_instr_nobeta0 EU    ratio             1            0     
+60 learning_2channels_instr_nobeta0 ET    mu_alpha          1            1     
+61 learning_2channels_instr_nobeta0 ET    mu_beta           0            1     
+62 learning_2channels_instr_nobeta0 ET    ratio             1            0     
+63 learning_2channels_instr_nobeta0 ED    mu_alpha          1            0.999 
+64 learning_2channels_instr_nobeta0 ED    mu_beta           0            1     
+65 learning_2channels_instr_nobeta0 ED    ratio             1            0     
+66 simple                           IU    mu_alpha          1            1     
+67 simple                           IU    mu_beta           0            1     
+68 simple                           IA    mu_alpha          1            0.999 
+69 simple                           IA    mu_beta           0            1     
+70 simple                           EU    mu_alpha          1            0.999 
+71 simple                           EU    mu_beta           0            1     
+72 simple                           ET    mu_alpha          1            1     
+73 simple                           ET    mu_beta           0            1     
+74 simple                           ED    mu_alpha          1            1.000 
+75 simple                           ED    mu_beta           0            1     
+   probability_below     lower  upper excludes_reference
+               <dbl>     <dbl>  <dbl> <lgl>             
+ 1           0        2.47     5.11   TRUE              
+ 2           0        0.400    0.955  TRUE              
+ 3           0.001    1.57     3.82   TRUE              
+ 4           0        0.177    0.500  TRUE              
+ 5           0.0045   1.62     4.30   TRUE              
+ 6           0        0.313    0.823  TRUE              
+ 7           0        2.79     5.08   TRUE              
+ 8           0.0005   0.178    0.564  TRUE              
+ 9           0.001    1.44     3.45   TRUE              
+10           0        0.384    0.941  TRUE              
+11           0        2.41     4.99   TRUE              
+12           0        0.376    0.905  TRUE              
+13           0.0505  -0.0256   0.248  FALSE             
+14           1        0.0236   0.144  TRUE              
+15           0.00075  1.59     3.76   TRUE              
+16           0        0.183    0.507  TRUE              
+17           0.320   -0.154    0.235  FALSE             
+18           1        0.0593   0.359  TRUE              
+19           0.001    1.63     4.24   TRUE              
+20           0        0.291    0.815  TRUE              
+21           0.173   -0.0791   0.210  FALSE             
+22           1        0.0796   0.386  TRUE              
+23           0        2.95     5.19   TRUE              
+24           0        0.188    0.606  TRUE              
+25           0.00775  0.151    0.817  TRUE              
+26           1        0.00109  0.160  TRUE              
+27           0.00175  1.51     3.50   TRUE              
+28           0        0.369    0.952  TRUE              
+29           0.013    0.0317   0.503  TRUE              
+30           1        0.00623  0.215  TRUE              
+31           0        2.31     4.96   TRUE              
+32           0.00025  0.367    0.902  TRUE              
+33           0.0572  -0.0330   0.242  FALSE             
+34           1        0.0228   0.153  TRUE              
+35           0.00025  1.50     3.87   TRUE              
+36           0        0.174    0.498  TRUE              
+37           0.312   -0.150    0.239  FALSE             
+38           1        0.0660   0.360  TRUE              
+39           0.001    1.64     4.30   TRUE              
+40           0.0005   0.285    0.801  TRUE              
+41           0.168   -0.0821   0.211  FALSE             
+42           1.000    0.0829   0.375  TRUE              
+43           0        2.98     5.22   TRUE              
+44           0.001    0.198    0.607  TRUE              
+45           0.151   -0.126    0.420  FALSE             
+46           1        0.00794  0.257  TRUE              
+47           0.0005   1.49     3.48   TRUE              
+48           0        0.382    0.930  TRUE              
+49           0.528   -0.240    0.221  FALSE             
+50           1        0.00202  0.124  TRUE              
+51           0        2.42     5.03   TRUE              
+52           0.00025  0.371    0.923  TRUE              
+53           1        0.0242   0.155  TRUE              
+54           0.0005   1.56     3.82   TRUE              
+55           0.00025  0.175    0.525  TRUE              
+56           1        0.0770   0.370  TRUE              
+57           0.0005   1.68     4.36   TRUE              
+58           0        0.285    0.809  TRUE              
+59           1        0.105    0.371  TRUE              
+60           0        2.93     5.18   TRUE              
+61           0        0.193    0.604  TRUE              
+62           1        0.108    0.359  TRUE              
+63           0.00125  1.42     3.29   TRUE              
+64           0        0.332    0.883  TRUE              
+65           1        0.000242 0.0596 TRUE              
+66           0        2.40     4.92   TRUE              
+67           0        0.375    0.890  TRUE              
+68           0.00075  1.52     3.64   TRUE              
+69           0        0.158    0.458  TRUE              
+70           0.00075  1.66     4.17   TRUE              
+71           0        0.298    0.808  TRUE              
+72           0        2.75     4.84   TRUE              
+73           0        0.161    0.522  TRUE              
+74           0.0005   1.44     3.31   TRUE              
+75           0        0.352    0.891  TRUE              
+
+==============================================================================
+8. MAIN MODEL: BETWEEN-GROUP CONTRASTS (group1 minus group2)
+==============================================================================
+# A tibble: 70 × 11
+   model                   parameter group1 group2   median    lower    upper mean_difference
+   <chr>                   <chr>     <chr>  <chr>     <dbl>    <dbl>    <dbl>           <dbl>
+ 1 learning_2channel_instr mu_alpha  IU     IA      1.07    -0.599    2.68            1.07   
+ 2 learning_2channel_instr mu_alpha  IU     EU      0.833   -1.06     2.59            0.831  
+ 3 learning_2channel_instr mu_alpha  IU     ET     -0.414   -2.13     1.30           -0.418  
+ 4 learning_2channel_instr mu_alpha  IU     ED      1.25    -0.405    2.83            1.25   
+ 5 learning_2channel_instr mu_alpha  IA     EU     -0.232   -1.95     1.45           -0.234  
+ 6 learning_2channel_instr mu_alpha  IA     ET     -1.50    -2.97     0.0724         -1.48   
+ 7 learning_2channel_instr mu_alpha  IA     ED      0.182   -1.30     1.66            0.181  
+ 8 learning_2channel_instr mu_alpha  EU     ET     -1.28    -2.90     0.514          -1.25   
+ 9 learning_2channel_instr mu_alpha  EU     ED      0.412   -1.20     2.09            0.415  
+10 learning_2channel_instr mu_alpha  ET     ED      1.68     0.119    3.08            1.66   
+11 learning_2channel_instr mu_beta   IU     IA      0.298   -0.0145   0.612           0.297  
+12 learning_2channel_instr mu_beta   IU     EU      0.0915  -0.295    0.463           0.0893 
+13 learning_2channel_instr mu_beta   IU     ET      0.245   -0.0829   0.573           0.243  
+14 learning_2channel_instr mu_beta   IU     ED     -0.00520 -0.412    0.374          -0.00982
+15 learning_2channel_instr mu_beta   IA     EU     -0.210   -0.513    0.105          -0.208  
+16 learning_2channel_instr mu_beta   IA     ET     -0.0534  -0.320    0.205          -0.0540 
+17 learning_2channel_instr mu_beta   IA     ED     -0.305   -0.637    0.0170         -0.307  
+18 learning_2channel_instr mu_beta   EU     ET      0.153   -0.186    0.491           0.154  
+19 learning_2channel_instr mu_beta   EU     ED     -0.0951  -0.496    0.274          -0.0991 
+20 learning_2channel_instr mu_beta   ET     ED     -0.252   -0.614    0.0880         -0.253  
+21 learning_2channel_instr mu_lambda IU     IA      0.0154  -0.0281   0.0578          0.0151 
+22 learning_2channel_instr mu_lambda IU     EU     -0.0104  -0.0570   0.0325         -0.0104 
+23 learning_2channel_instr mu_lambda IU     ET      0.0262  -0.0151   0.0678          0.0263 
+24 learning_2channel_instr mu_lambda IU     ED      0.00987 -0.0862   0.0676          0.00552
+25 learning_2channel_instr mu_lambda IA     EU     -0.0253  -0.0703   0.0185         -0.0255 
+26 learning_2channel_instr mu_lambda IA     ET      0.0106  -0.0275   0.0525          0.0112 
+27 learning_2channel_instr mu_lambda IA     ED     -0.00469 -0.0991   0.0498         -0.00956
+28 learning_2channel_instr mu_lambda EU     ET      0.0368  -0.00530  0.0800          0.0367 
+29 learning_2channel_instr mu_lambda EU     ED      0.0206  -0.0749   0.0804          0.0159 
+30 learning_2channel_instr mu_lambda ET     ED     -0.0159  -0.108    0.0378         -0.0207 
+31 learning_2channel_instr mu_delta  IU     IA     -0.522   -0.897    0.00863        -0.504  
+32 learning_2channel_instr mu_delta  IU     EU     -0.604   -0.944    0.0127         -0.571  
+33 learning_2channel_instr mu_delta  IU     ET     -0.288   -0.893    0.461          -0.270  
+34 learning_2channel_instr mu_delta  IU     ED     -0.395   -0.888    0.324          -0.362  
+35 learning_2channel_instr mu_delta  IA     EU     -0.0685  -0.452    0.474          -0.0670 
+36 learning_2channel_instr mu_delta  IA     ET      0.200   -0.337    0.861           0.234  
+37 learning_2channel_instr mu_delta  IA     ED      0.0957  -0.346    0.780           0.142  
+38 learning_2channel_instr mu_delta  EU     ET      0.267   -0.326    0.914           0.301  
+39 learning_2channel_instr mu_delta  EU     ED      0.166   -0.383    0.837           0.208  
+40 learning_2channel_instr mu_delta  ET     ED     -0.0685  -0.818    0.695          -0.0929 
+41 learning_2channel_instr mu_alpha0 IU     IA     -0.196   -0.525    0.164          -0.191  
+42 learning_2channel_instr mu_alpha0 IU     EU     -0.280   -0.595    0.0721         -0.277  
+43 learning_2channel_instr mu_alpha0 IU     ET      0.155   -0.380    0.398           0.123  
+44 learning_2channel_instr mu_alpha0 IU     ED      0.104   -0.245    0.377           0.0920 
+45 learning_2channel_instr mu_alpha0 IA     EU     -0.0905  -0.471    0.320          -0.0859 
+46 learning_2channel_instr mu_alpha0 IA     ET      0.340   -0.235    0.663           0.315  
+47 learning_2channel_instr mu_alpha0 IA     ED      0.291   -0.131    0.638           0.283  
+48 learning_2channel_instr mu_alpha0 EU     ET      0.436   -0.144    0.732           0.400  
+49 learning_2channel_instr mu_alpha0 EU     ED      0.383   -0.0341   0.691           0.369  
+50 learning_2channel_instr mu_alpha0 ET     ED     -0.0508  -0.382    0.493          -0.0314 
+51 learning_2channel_instr mu_beta0  IU     IA      0.0704  -0.160    0.304           0.0691 
+52 learning_2channel_instr mu_beta0  IU     EU      0.0457  -0.153    0.244           0.0466 
+53 learning_2channel_instr mu_beta0  IU     ET     -0.453   -0.737   -0.0289         -0.439  
+54 learning_2channel_instr mu_beta0  IU     ED     -0.139   -0.420    0.111          -0.144  
+55 learning_2channel_instr mu_beta0  IA     EU     -0.0202  -0.266    0.211          -0.0226 
+56 learning_2channel_instr mu_beta0  IA     ET     -0.519   -0.836   -0.0899         -0.508  
+57 learning_2channel_instr mu_beta0  IA     ED     -0.210   -0.528    0.0820         -0.213  
+58 learning_2channel_instr mu_beta0  EU     ET     -0.498   -0.787   -0.0768         -0.485  
+59 learning_2channel_instr mu_beta0  EU     ED     -0.190   -0.469    0.0768         -0.191  
+60 learning_2channel_instr mu_beta0  ET     ED      0.304   -0.132    0.655           0.294  
+61 learning_2channel_instr ratio     IU     IA     -0.104   -0.291    0.0339         -0.109  
+62 learning_2channel_instr ratio     IU     EU     -0.120   -0.319    0.0110         -0.128  
+63 learning_2channel_instr ratio     IU     ET      0.0446  -0.0914   0.123           0.0394 
+64 learning_2channel_instr ratio     IU     ED      0.00656 -0.147    0.102          -0.00135
+65 learning_2channel_instr ratio     IA     EU     -0.0172  -0.234    0.191          -0.0190 
+66 learning_2channel_instr ratio     IA     ET      0.145   -0.0173   0.325           0.149  
+67 learning_2channel_instr ratio     IA     ED      0.109   -0.0768   0.304           0.108  
+68 learning_2channel_instr ratio     EU     ET      0.162    0.0115   0.354           0.168  
+69 learning_2channel_instr ratio     EU     ED      0.124   -0.0558   0.325           0.127  
+70 learning_2channel_instr ratio     ET     ED     -0.0363  -0.189    0.100          -0.0407 
+   probability_greater probability_lower CrI_excludes_zero
+                 <dbl>             <dbl> <lgl>            
+ 1              0.887             0.113  FALSE            
+ 2              0.814             0.186  FALSE            
+ 3              0.314             0.686  FALSE            
+ 4              0.934             0.0662 FALSE            
+ 5              0.398             0.602  FALSE            
+ 6              0.0302            0.970  FALSE            
+ 7              0.595             0.405  FALSE            
+ 8              0.0785            0.922  FALSE            
+ 9              0.696             0.304  FALSE            
+10              0.982             0.0175 TRUE             
+11              0.971             0.0292 FALSE            
+12              0.684             0.316  FALSE            
+13              0.928             0.0715 FALSE            
+14              0.486             0.514  FALSE            
+15              0.0958            0.904  FALSE            
+16              0.337             0.663  FALSE            
+17              0.0312            0.969  FALSE            
+18              0.813             0.187  FALSE            
+19              0.309             0.691  FALSE            
+20              0.0782            0.922  FALSE            
+21              0.754             0.246  FALSE            
+22              0.328             0.672  FALSE            
+23              0.896             0.104  FALSE            
+24              0.601             0.399  FALSE            
+25              0.116             0.884  FALSE            
+26              0.710             0.290  FALSE            
+27              0.451             0.549  FALSE            
+28              0.958             0.0418 FALSE            
+29              0.696             0.304  FALSE            
+30              0.312             0.688  FALSE            
+31              0.0275            0.972  FALSE            
+32              0.0278            0.972  FALSE            
+33              0.254             0.746  FALSE            
+34              0.146             0.854  FALSE            
+35              0.247             0.753  FALSE            
+36              0.702             0.298  FALSE            
+37              0.654             0.346  FALSE            
+38              0.804             0.196  FALSE            
+39              0.801             0.199  FALSE            
+40              0.421             0.579  FALSE            
+41              0.143             0.857  FALSE            
+42              0.055             0.945  FALSE            
+43              0.822             0.178  FALSE            
+44              0.738             0.262  FALSE            
+45              0.331             0.669  FALSE            
+46              0.927             0.0728 FALSE            
+47              0.922             0.0775 FALSE            
+48              0.956             0.0442 FALSE            
+49              0.966             0.0342 FALSE            
+50              0.368             0.632  FALSE            
+51              0.725             0.275  FALSE            
+52              0.687             0.313  FALSE            
+53              0.0215            0.978  TRUE             
+54              0.144             0.856  FALSE            
+55              0.431             0.569  FALSE            
+56              0.0162            0.984  TRUE             
+57              0.0808            0.919  FALSE            
+58              0.0148            0.985  TRUE             
+59              0.0835            0.916  FALSE            
+60              0.928             0.072  FALSE            
+61              0.0738            0.926  FALSE            
+62              0.0365            0.964  FALSE            
+63              0.845             0.155  FALSE            
+64              0.545             0.455  FALSE            
+65              0.433             0.567  FALSE            
+66              0.964             0.036  FALSE            
+67              0.886             0.114  FALSE            
+68              0.979             0.0208 TRUE             
+69              0.925             0.0752 FALSE            
+70              0.236             0.764  FALSE            
+
+==============================================================================
+9. OTHER MODELS: CONTRASTS WITH 95% CrI EXCLUDING ZERO
+==============================================================================
+# A tibble: 29 × 11
+   model                            parameter group1 group2 median     lower    upper
+   <chr>                            <chr>     <chr>  <chr>   <dbl>     <dbl>    <dbl>
+ 1 simple                           mu_alpha  ET     ED      1.51   0.0661    2.85   
+ 2 simple                           mu_beta   IU     IA      0.320  0.0215    0.624  
+ 3 simple                           mu_beta   IA     ED     -0.314 -0.608    -0.00696
+ 4 learning                         mu_beta   IU     IA      0.336  0.0256    0.664  
+ 5 learning                         mu_delta  IU     EU     -0.387 -0.749    -0.0607 
+ 6 learning                         mu_delta  IU     ET     -0.430 -0.782    -0.125  
+ 7 learning                         mu_delta  IA     ET     -0.122 -0.376    -0.0100 
+ 8 learning                         mu_delta  EU     ED      0.474  0.133     0.805  
+ 9 learning                         mu_delta  ET     ED      0.517  0.187     0.836  
+10 learning_2channels               mu_alpha  ET     ED      1.72   0.163     3.12   
+11 learning_2channels               mu_beta   IA     ED     -0.317 -0.632    -0.00772
+12 learning_2channels               mu_delta  IU     EU     -0.603 -0.950    -0.00168
+13 learning_2channels               mu_alpha0 IA     ED      0.371  0.0342    0.679  
+14 learning_2channels               mu_alpha0 EU     ED      0.456  0.122     0.723  
+15 learning_2channels               ratio     IA     ED      0.135  0.000652  0.324  
+16 learning_2channels               ratio     EU     ED      0.149  0.0115    0.332  
+17 learning_2channels_instr_nobeta0 mu_alpha  ET     ED      1.79   0.277     3.14   
+18 learning_2channels_instr_nobeta0 mu_delta  IU     IA     -0.496 -0.900    -0.0224 
+19 learning_2channels_instr_nobeta0 mu_delta  IU     EU     -0.552 -0.939    -0.0960 
+20 learning_2channels_instr_nobeta0 mu_delta  IU     ET     -0.578 -0.957    -0.134  
+21 learning_2channels_instr_nobeta0 mu_delta  ET     ED      0.168  0.00109   0.801  
+22 learning_2channels_instr_nobeta0 mu_alpha0 IU     ET     -0.546 -1.04     -0.110  
+23 learning_2channels_instr_nobeta0 mu_alpha0 IU     ED      0.261  0.0509    0.471  
+24 learning_2channels_instr_nobeta0 mu_alpha0 IA     ED      0.448  0.171     0.766  
+25 learning_2channels_instr_nobeta0 mu_alpha0 EU     ED      0.542  0.293     0.777  
+26 learning_2channels_instr_nobeta0 mu_alpha0 ET     ED      0.807  0.420     1.27   
+27 learning_2channels_instr_nobeta0 ratio     IA     ED      0.171  0.0562    0.360  
+28 learning_2channels_instr_nobeta0 ratio     EU     ED      0.183  0.0824    0.358  
+29 learning_2channels_instr_nobeta0 ratio     ET     ED      0.193  0.0861    0.345  
+   mean_difference probability_greater probability_lower CrI_excludes_zero
+             <dbl>               <dbl>             <dbl> <lgl>            
+ 1           1.50              0.980             0.0195  TRUE             
+ 2           0.323             0.982             0.0177  TRUE             
+ 3          -0.312             0.022             0.978   TRUE             
+ 4           0.337             0.978             0.0215  TRUE             
+ 5          -0.391             0.006             0.994   TRUE             
+ 6          -0.436             0                 1       TRUE             
+ 7          -0.140             0.0085            0.992   TRUE             
+ 8           0.473             0.997             0.003   TRUE             
+ 9           0.517             1                 0       TRUE             
+10           1.70              0.985             0.0152  TRUE             
+11          -0.316             0.0232            0.977   TRUE             
+12          -0.573             0.0248            0.975   TRUE             
+13           0.366             0.986             0.0135  TRUE             
+14           0.445             0.996             0.004   TRUE             
+15           0.143             0.975             0.0248  TRUE             
+16           0.155             0.983             0.017   TRUE             
+17           1.78              0.988             0.0122  TRUE             
+18          -0.489             0.0182            0.982   TRUE             
+19          -0.545             0.00375           0.996   TRUE             
+20          -0.573             0                 1       TRUE             
+21           0.237             0.979             0.0213  TRUE             
+22          -0.557             0.0065            0.994   TRUE             
+23           0.261             0.994             0.006   TRUE             
+24           0.452             1.000             0.0005  TRUE             
+25           0.541             1                 0       TRUE             
+26           0.817             1                 0       TRUE             
+27           0.180             0.997             0.00275 TRUE             
+28           0.193             1.000             0.00025 TRUE             
+29           0.198             1.000             0.00025 TRUE             
+
+==============================================================================
+10. REQUESTED GROUP-LEVEL POSTERIOR CORRELATIONS (no p-values)
+==============================================================================
+# A tibble: 75 × 5
+   group model                            parameter1 parameter2 correlation
+   <chr> <chr>                            <chr>      <chr>            <dbl>
+ 1 IU    simple                           mu_alpha   mu_beta      -0.0140  
+ 2 IU    simple                           mu_alpha   mu_lambda     0.0488  
+ 3 IA    simple                           mu_alpha   mu_beta      -0.0704  
+ 4 IA    simple                           mu_alpha   mu_lambda     0.0544  
+ 5 EU    simple                           mu_alpha   mu_beta      -0.000601
+ 6 EU    simple                           mu_alpha   mu_lambda     0.0446  
+ 7 ET    simple                           mu_alpha   mu_beta      -0.0236  
+ 8 ET    simple                           mu_alpha   mu_lambda     0.119   
+ 9 ED    simple                           mu_alpha   mu_beta      -0.0704  
+10 ED    simple                           mu_alpha   mu_lambda     0.0651  
+11 IU    learning                         mu_alpha   mu_beta      -0.0118  
+12 IU    learning                         mu_alpha   mu_lambda     0.0619  
+13 IA    learning                         mu_alpha   mu_beta      -0.0294  
+14 IA    learning                         mu_alpha   mu_lambda     0.0140  
+15 EU    learning                         mu_alpha   mu_beta      -0.0184  
+16 EU    learning                         mu_alpha   mu_lambda     0.0543  
+17 ET    learning                         mu_alpha   mu_beta      -0.0334  
+18 ET    learning                         mu_alpha   mu_lambda     0.108   
+19 ED    learning                         mu_alpha   mu_beta      -0.0172  
+20 ED    learning                         mu_alpha   mu_lambda     0.0408  
+21 IU    learning_2channels               mu_alpha0  mu_delta      0.0842  
+22 IU    learning_2channels               mu_alpha0  mu_beta0     -0.0445  
+23 IU    learning_2channels               mu_alpha   mu_beta      -0.00802 
+24 IU    learning_2channels               mu_alpha   mu_lambda     0.0695  
+25 IA    learning_2channels               mu_alpha0  mu_delta      0.371   
+26 IA    learning_2channels               mu_alpha0  mu_beta0      0.0522  
+27 IA    learning_2channels               mu_alpha   mu_beta      -0.0198  
+28 IA    learning_2channels               mu_alpha   mu_lambda     0.0726  
+29 EU    learning_2channels               mu_alpha0  mu_delta      0.481   
+30 EU    learning_2channels               mu_alpha0  mu_beta0      0.0776  
+31 EU    learning_2channels               mu_alpha   mu_beta       0.00290 
+32 EU    learning_2channels               mu_alpha   mu_lambda     0.0792  
+33 ET    learning_2channels               mu_alpha0  mu_delta      0.556   
+34 ET    learning_2channels               mu_alpha0  mu_beta0      0.0184  
+35 ET    learning_2channels               mu_alpha   mu_beta      -0.00392 
+36 ET    learning_2channels               mu_alpha   mu_lambda     0.0943  
+37 ED    learning_2channels               mu_alpha0  mu_delta      0.195   
+38 ED    learning_2channels               mu_alpha0  mu_beta0      0.00798 
+39 ED    learning_2channels               mu_alpha   mu_beta      -0.0139  
+40 ED    learning_2channels               mu_alpha   mu_lambda     0.0511  
+41 IU    learning_2channel_instr          mu_alpha0  mu_delta      0.0781  
+42 IU    learning_2channel_instr          mu_alpha0  mu_beta0     -0.0517  
+43 IU    learning_2channel_instr          mu_alpha   mu_beta       0.00114 
+44 IU    learning_2channel_instr          mu_alpha   mu_lambda     0.0848  
+45 IA    learning_2channel_instr          mu_alpha0  mu_delta      0.347   
+46 IA    learning_2channel_instr          mu_alpha0  mu_beta0      0.0505  
+47 IA    learning_2channel_instr          mu_alpha   mu_beta       0.0218  
+48 IA    learning_2channel_instr          mu_alpha   mu_lambda     0.00497 
+49 EU    learning_2channel_instr          mu_alpha0  mu_delta      0.510   
+50 EU    learning_2channel_instr          mu_alpha0  mu_beta0      0.0982  
+51 EU    learning_2channel_instr          mu_alpha   mu_beta      -0.0542  
+52 EU    learning_2channel_instr          mu_alpha   mu_lambda     0.0609  
+53 ET    learning_2channel_instr          mu_alpha0  mu_delta      0.421   
+54 ET    learning_2channel_instr          mu_alpha0  mu_beta0     -0.639   
+55 ET    learning_2channel_instr          mu_alpha   mu_beta      -0.0204  
+56 ET    learning_2channel_instr          mu_alpha   mu_lambda     0.116   
+57 ED    learning_2channel_instr          mu_alpha0  mu_delta      0.419   
+58 ED    learning_2channel_instr          mu_alpha0  mu_beta0      0.398   
+59 ED    learning_2channel_instr          mu_alpha   mu_beta       0.0504  
+60 ED    learning_2channel_instr          mu_alpha   mu_lambda     0.0275  
+61 IU    learning_2channels_instr_nobeta0 mu_alpha0  mu_delta     -0.0118  
+62 IU    learning_2channels_instr_nobeta0 mu_alpha   mu_beta      -0.0119  
+63 IU    learning_2channels_instr_nobeta0 mu_alpha   mu_lambda     0.0465  
+64 IA    learning_2channels_instr_nobeta0 mu_alpha0  mu_delta     -0.117   
+65 IA    learning_2channels_instr_nobeta0 mu_alpha   mu_beta      -0.0427  
+66 IA    learning_2channels_instr_nobeta0 mu_alpha   mu_lambda     0.0642  
+67 EU    learning_2channels_instr_nobeta0 mu_alpha0  mu_delta     -0.0694  
+68 EU    learning_2channels_instr_nobeta0 mu_alpha   mu_beta      -0.0143  
+69 EU    learning_2channels_instr_nobeta0 mu_alpha   mu_lambda     0.00507 
+70 ET    learning_2channels_instr_nobeta0 mu_alpha0  mu_delta     -0.0145  
+71 ET    learning_2channels_instr_nobeta0 mu_alpha   mu_beta       0.00826 
+72 ET    learning_2channels_instr_nobeta0 mu_alpha   mu_lambda     0.0795  
+73 ED    learning_2channels_instr_nobeta0 mu_alpha0  mu_delta     -0.122   
+74 ED    learning_2channels_instr_nobeta0 mu_alpha   mu_beta       0.00815 
+75 ED    learning_2channels_instr_nobeta0 mu_alpha   mu_lambda     0.00403 
+
+==============================================================================
+11. ALL GROUP-LEVEL POSTERIOR CORRELATIONS
+==============================================================================
+# A tibble: 245 × 7
+    group parameter1 parameter2     n         r     p model                           
+    <chr> <chr>      <chr>      <int>     <dbl> <dbl> <chr>                           
+  1 IU    mu_alpha   mu_beta     4000 -0.0140      NA simple                          
+  2 IU    mu_alpha   mu_lambda   4000  0.0488      NA simple                          
+  3 IU    mu_beta    mu_lambda   4000  0.0287      NA simple                          
+  4 IA    mu_alpha   mu_beta     4000 -0.0704      NA simple                          
+  5 IA    mu_alpha   mu_lambda   4000  0.0544      NA simple                          
+  6 IA    mu_beta    mu_lambda   4000  0.0402      NA simple                          
+  7 EU    mu_alpha   mu_beta     4000 -0.000601    NA simple                          
+  8 EU    mu_alpha   mu_lambda   4000  0.0446      NA simple                          
+  9 EU    mu_beta    mu_lambda   4000  0.00105     NA simple                          
+ 10 ET    mu_alpha   mu_beta     4000 -0.0236      NA simple                          
+ 11 ET    mu_alpha   mu_lambda   4000  0.119       NA simple                          
+ 12 ET    mu_beta    mu_lambda   4000 -0.00496     NA simple                          
+ 13 ED    mu_alpha   mu_beta     4000 -0.0704      NA simple                          
+ 14 ED    mu_alpha   mu_lambda   4000  0.0651      NA simple                          
+ 15 ED    mu_beta    mu_lambda   4000  0.0288      NA simple                          
+ 16 IU    mu_alpha   mu_beta     4000 -0.0118      NA learning                        
+ 17 IU    mu_alpha   mu_delta    4000 -0.0547      NA learning                        
+ 18 IU    mu_alpha   mu_lambda   4000  0.0619      NA learning                        
+ 19 IU    mu_beta    mu_delta    4000  0.00721     NA learning                        
+ 20 IU    mu_beta    mu_lambda   4000  0.0290      NA learning                        
+ 21 IU    mu_delta   mu_lambda   4000 -0.0166      NA learning                        
+ 22 IA    mu_alpha   mu_beta     4000 -0.0294      NA learning                        
+ 23 IA    mu_alpha   mu_delta    4000  0.0219      NA learning                        
+ 24 IA    mu_alpha   mu_lambda   4000  0.0140      NA learning                        
+ 25 IA    mu_beta    mu_delta    4000  0.0214      NA learning                        
+ 26 IA    mu_beta    mu_lambda   4000  0.0592      NA learning                        
+ 27 IA    mu_delta   mu_lambda   4000  0.00411     NA learning                        
+ 28 EU    mu_alpha   mu_beta     4000 -0.0184      NA learning                        
+ 29 EU    mu_alpha   mu_delta    4000  0.00791     NA learning                        
+ 30 EU    mu_alpha   mu_lambda   4000  0.0543      NA learning                        
+ 31 EU    mu_beta    mu_delta    4000  0.0263      NA learning                        
+ 32 EU    mu_beta    mu_lambda   4000  0.0214      NA learning                        
+ 33 EU    mu_delta   mu_lambda   4000  0.00631     NA learning                        
+ 34 ET    mu_alpha   mu_beta     4000 -0.0334      NA learning                        
+ 35 ET    mu_alpha   mu_delta    4000  0.0135      NA learning                        
+ 36 ET    mu_alpha   mu_lambda   4000  0.108       NA learning                        
+ 37 ET    mu_beta    mu_delta    4000 -0.00813     NA learning                        
+ 38 ET    mu_beta    mu_lambda   4000  0.0412      NA learning                        
+ 39 ET    mu_delta   mu_lambda   4000  0.00431     NA learning                        
+ 40 ED    mu_alpha   mu_beta     4000 -0.0172      NA learning                        
+ 41 ED    mu_alpha   mu_delta    4000  0.0228      NA learning                        
+ 42 ED    mu_alpha   mu_lambda   4000  0.0408      NA learning                        
+ 43 ED    mu_beta    mu_delta    4000  0.0188      NA learning                        
+ 44 ED    mu_beta    mu_lambda   4000  0.0169      NA learning                        
+ 45 ED    mu_delta   mu_lambda   4000  0.0116      NA learning                        
+ 46 IU    mu_alpha   mu_beta     4000 -0.00802     NA learning_2channels              
+ 47 IU    mu_alpha   mu_delta    4000  0.00351     NA learning_2channels              
+ 48 IU    mu_alpha   mu_lambda   4000  0.0695      NA learning_2channels              
+ 49 IU    mu_alpha   mu_alpha0   4000 -0.00726     NA learning_2channels              
+ 50 IU    mu_alpha   mu_beta0    4000  0.0236      NA learning_2channels              
+ 51 IU    mu_beta    mu_delta    4000 -0.0150      NA learning_2channels              
+ 52 IU    mu_beta    mu_lambda   4000  0.0124      NA learning_2channels              
+ 53 IU    mu_beta    mu_alpha0   4000  0.0333      NA learning_2channels              
+ 54 IU    mu_beta    mu_beta0    4000 -0.0135      NA learning_2channels              
+ 55 IU    mu_delta   mu_lambda   4000 -0.0135      NA learning_2channels              
+ 56 IU    mu_delta   mu_alpha0   4000  0.0842      NA learning_2channels              
+ 57 IU    mu_delta   mu_beta0    4000 -0.0355      NA learning_2channels              
+ 58 IU    mu_lambda  mu_alpha0   4000  0.0148      NA learning_2channels              
+ 59 IU    mu_lambda  mu_beta0    4000  0.00222     NA learning_2channels              
+ 60 IU    mu_alpha0  mu_beta0    4000 -0.0445      NA learning_2channels              
+ 61 IA    mu_alpha   mu_beta     4000 -0.0198      NA learning_2channels              
+ 62 IA    mu_alpha   mu_delta    4000  0.00103     NA learning_2channels              
+ 63 IA    mu_alpha   mu_lambda   4000  0.0726      NA learning_2channels              
+ 64 IA    mu_alpha   mu_alpha0   4000  0.0109      NA learning_2channels              
+ 65 IA    mu_alpha   mu_beta0    4000 -0.0205      NA learning_2channels              
+ 66 IA    mu_beta    mu_delta    4000 -0.0167      NA learning_2channels              
+ 67 IA    mu_beta    mu_lambda   4000  0.0592      NA learning_2channels              
+ 68 IA    mu_beta    mu_alpha0   4000 -0.00516     NA learning_2channels              
+ 69 IA    mu_beta    mu_beta0    4000 -0.00499     NA learning_2channels              
+ 70 IA    mu_delta   mu_lambda   4000  0.0117      NA learning_2channels              
+ 71 IA    mu_delta   mu_alpha0   4000  0.371       NA learning_2channels              
+ 72 IA    mu_delta   mu_beta0    4000  0.0445      NA learning_2channels              
+ 73 IA    mu_lambda  mu_alpha0   4000 -0.00961     NA learning_2channels              
+ 74 IA    mu_lambda  mu_beta0    4000  0.0174      NA learning_2channels              
+ 75 IA    mu_alpha0  mu_beta0    4000  0.0522      NA learning_2channels              
+ 76 EU    mu_alpha   mu_beta     4000  0.00290     NA learning_2channels              
+ 77 EU    mu_alpha   mu_delta    4000  0.0310      NA learning_2channels              
+ 78 EU    mu_alpha   mu_lambda   4000  0.0792      NA learning_2channels              
+ 79 EU    mu_alpha   mu_alpha0   4000  0.0277      NA learning_2channels              
+ 80 EU    mu_alpha   mu_beta0    4000 -0.0113      NA learning_2channels              
+ 81 EU    mu_beta    mu_delta    4000  0.00178     NA learning_2channels              
+ 82 EU    mu_beta    mu_lambda   4000  0.0284      NA learning_2channels              
+ 83 EU    mu_beta    mu_alpha0   4000  0.0273      NA learning_2channels              
+ 84 EU    mu_beta    mu_beta0    4000 -0.0105      NA learning_2channels              
+ 85 EU    mu_delta   mu_lambda   4000  0.0604      NA learning_2channels              
+ 86 EU    mu_delta   mu_alpha0   4000  0.481       NA learning_2channels              
+ 87 EU    mu_delta   mu_beta0    4000  0.00823     NA learning_2channels              
+ 88 EU    mu_lambda  mu_alpha0   4000  0.0326      NA learning_2channels              
+ 89 EU    mu_lambda  mu_beta0    4000 -0.0253      NA learning_2channels              
+ 90 EU    mu_alpha0  mu_beta0    4000  0.0776      NA learning_2channels              
+ 91 ET    mu_alpha   mu_beta     4000 -0.00392     NA learning_2channels              
+ 92 ET    mu_alpha   mu_delta    4000 -0.00579     NA learning_2channels              
+ 93 ET    mu_alpha   mu_lambda   4000  0.0943      NA learning_2channels              
+ 94 ET    mu_alpha   mu_alpha0   4000 -0.00416     NA learning_2channels              
+ 95 ET    mu_alpha   mu_beta0    4000 -0.0147      NA learning_2channels              
+ 96 ET    mu_beta    mu_delta    4000 -0.0212      NA learning_2channels              
+ 97 ET    mu_beta    mu_lambda   4000  0.00883     NA learning_2channels              
+ 98 ET    mu_beta    mu_alpha0   4000 -0.0386      NA learning_2channels              
+ 99 ET    mu_beta    mu_beta0    4000  0.0162      NA learning_2channels              
+100 ET    mu_delta   mu_lambda   4000 -0.00725     NA learning_2channels              
+101 ET    mu_delta   mu_alpha0   4000  0.556       NA learning_2channels              
+102 ET    mu_delta   mu_beta0    4000 -0.0110      NA learning_2channels              
+103 ET    mu_lambda  mu_alpha0   4000 -0.0338      NA learning_2channels              
+104 ET    mu_lambda  mu_beta0    4000 -0.00406     NA learning_2channels              
+105 ET    mu_alpha0  mu_beta0    4000  0.0184      NA learning_2channels              
+106 ED    mu_alpha   mu_beta     4000 -0.0139      NA learning_2channels              
+107 ED    mu_alpha   mu_delta    4000  0.0149      NA learning_2channels              
+108 ED    mu_alpha   mu_lambda   4000  0.0511      NA learning_2channels              
+109 ED    mu_alpha   mu_alpha0   4000  0.0374      NA learning_2channels              
+110 ED    mu_alpha   mu_beta0    4000 -0.00734     NA learning_2channels              
+111 ED    mu_beta    mu_delta    4000 -0.0335      NA learning_2channels              
+112 ED    mu_beta    mu_lambda   4000  0.0424      NA learning_2channels              
+113 ED    mu_beta    mu_alpha0   4000  0.0127      NA learning_2channels              
+114 ED    mu_beta    mu_beta0    4000 -0.0332      NA learning_2channels              
+115 ED    mu_delta   mu_lambda   4000 -0.0298      NA learning_2channels              
+116 ED    mu_delta   mu_alpha0   4000  0.195       NA learning_2channels              
+117 ED    mu_delta   mu_beta0    4000  0.00948     NA learning_2channels              
+118 ED    mu_lambda  mu_alpha0   4000  0.00667     NA learning_2channels              
+119 ED    mu_lambda  mu_beta0    4000 -0.0102      NA learning_2channels              
+120 ED    mu_alpha0  mu_beta0    4000  0.00798     NA learning_2channels              
+121 IU    mu_alpha   mu_beta     4000  0.00114     NA learning_2channel_instr         
+122 IU    mu_alpha   mu_delta    4000  0.0172      NA learning_2channel_instr         
+123 IU    mu_alpha   mu_lambda   4000  0.0848      NA learning_2channel_instr         
+124 IU    mu_alpha   mu_alpha0   4000  0.0136      NA learning_2channel_instr         
+125 IU    mu_alpha   mu_beta0    4000  0.0173      NA learning_2channel_instr         
+126 IU    mu_beta    mu_delta    4000 -0.0292      NA learning_2channel_instr         
+127 IU    mu_beta    mu_lambda   4000  0.0358      NA learning_2channel_instr         
+128 IU    mu_beta    mu_alpha0   4000 -0.0122      NA learning_2channel_instr         
+129 IU    mu_beta    mu_beta0    4000 -0.00151     NA learning_2channel_instr         
+130 IU    mu_delta   mu_lambda   4000  0.0184      NA learning_2channel_instr         
+131 IU    mu_delta   mu_alpha0   4000  0.0781      NA learning_2channel_instr         
+132 IU    mu_delta   mu_beta0    4000 -0.00363     NA learning_2channel_instr         
+133 IU    mu_lambda  mu_alpha0   4000 -0.0115      NA learning_2channel_instr         
+134 IU    mu_lambda  mu_beta0    4000 -0.0144      NA learning_2channel_instr         
+135 IU    mu_alpha0  mu_beta0    4000 -0.0517      NA learning_2channel_instr         
+136 IA    mu_alpha   mu_beta     4000  0.0218      NA learning_2channel_instr         
+137 IA    mu_alpha   mu_delta    4000 -0.0151      NA learning_2channel_instr         
+138 IA    mu_alpha   mu_lambda   4000  0.00497     NA learning_2channel_instr         
+139 IA    mu_alpha   mu_alpha0   4000 -0.00339     NA learning_2channel_instr         
+140 IA    mu_alpha   mu_beta0    4000 -0.0164      NA learning_2channel_instr         
+141 IA    mu_beta    mu_delta    4000 -0.0357      NA learning_2channel_instr         
+142 IA    mu_beta    mu_lambda   4000  0.0350      NA learning_2channel_instr         
+143 IA    mu_beta    mu_alpha0   4000 -0.0241      NA learning_2channel_instr         
+144 IA    mu_beta    mu_beta0    4000  0.0105      NA learning_2channel_instr         
+145 IA    mu_delta   mu_lambda   4000 -0.0126      NA learning_2channel_instr         
+146 IA    mu_delta   mu_alpha0   4000  0.347       NA learning_2channel_instr         
+147 IA    mu_delta   mu_beta0    4000  0.0387      NA learning_2channel_instr         
+148 IA    mu_lambda  mu_alpha0   4000 -0.00901     NA learning_2channel_instr         
+149 IA    mu_lambda  mu_beta0    4000  0.0268      NA learning_2channel_instr         
+150 IA    mu_alpha0  mu_beta0    4000  0.0505      NA learning_2channel_instr         
+151 EU    mu_alpha   mu_beta     4000 -0.0542      NA learning_2channel_instr         
+152 EU    mu_alpha   mu_delta    4000 -0.0281      NA learning_2channel_instr         
+153 EU    mu_alpha   mu_lambda   4000  0.0609      NA learning_2channel_instr         
+154 EU    mu_alpha   mu_alpha0   4000 -0.0288      NA learning_2channel_instr         
+155 EU    mu_alpha   mu_beta0    4000  0.0259      NA learning_2channel_instr         
+156 EU    mu_beta    mu_delta    4000 -0.0347      NA learning_2channel_instr         
+157 EU    mu_beta    mu_lambda   4000  0.0150      NA learning_2channel_instr         
+158 EU    mu_beta    mu_alpha0   4000 -0.0140      NA learning_2channel_instr         
+159 EU    mu_beta    mu_beta0    4000  0.0283      NA learning_2channel_instr         
+160 EU    mu_delta   mu_lambda   4000  0.0463      NA learning_2channel_instr         
+161 EU    mu_delta   mu_alpha0   4000  0.510       NA learning_2channel_instr         
+162 EU    mu_delta   mu_beta0    4000  0.0454      NA learning_2channel_instr         
+163 EU    mu_lambda  mu_alpha0   4000  0.0236      NA learning_2channel_instr         
+164 EU    mu_lambda  mu_beta0    4000 -0.0146      NA learning_2channel_instr         
+165 EU    mu_alpha0  mu_beta0    4000  0.0982      NA learning_2channel_instr         
+166 ET    mu_alpha   mu_beta     4000 -0.0204      NA learning_2channel_instr         
+167 ET    mu_alpha   mu_delta    4000 -0.00952     NA learning_2channel_instr         
+168 ET    mu_alpha   mu_lambda   4000  0.116       NA learning_2channel_instr         
+169 ET    mu_alpha   mu_alpha0   4000  0.00263     NA learning_2channel_instr         
+170 ET    mu_alpha   mu_beta0    4000  0.00144     NA learning_2channel_instr         
+171 ET    mu_beta    mu_delta    4000 -0.0105      NA learning_2channel_instr         
+172 ET    mu_beta    mu_lambda   4000  0.0495      NA learning_2channel_instr         
+173 ET    mu_beta    mu_alpha0   4000 -0.00377     NA learning_2channel_instr         
+174 ET    mu_beta    mu_beta0    4000  0.0361      NA learning_2channel_instr         
+175 ET    mu_delta   mu_lambda   4000  0.0150      NA learning_2channel_instr         
+176 ET    mu_delta   mu_alpha0   4000  0.421       NA learning_2channel_instr         
+177 ET    mu_delta   mu_beta0    4000 -0.378       NA learning_2channel_instr         
+178 ET    mu_lambda  mu_alpha0   4000 -0.0193      NA learning_2channel_instr         
+179 ET    mu_lambda  mu_beta0    4000  0.0169      NA learning_2channel_instr         
+180 ET    mu_alpha0  mu_beta0    4000 -0.639       NA learning_2channel_instr         
+181 ED    mu_alpha   mu_beta     4000  0.0504      NA learning_2channel_instr         
+182 ED    mu_alpha   mu_delta    4000  0.00776     NA learning_2channel_instr         
+183 ED    mu_alpha   mu_lambda   4000  0.0275      NA learning_2channel_instr         
+184 ED    mu_alpha   mu_alpha0   4000  0.0168      NA learning_2channel_instr         
+185 ED    mu_alpha   mu_beta0    4000  0.0281      NA learning_2channel_instr         
+186 ED    mu_beta    mu_delta    4000  0.0531      NA learning_2channel_instr         
+187 ED    mu_beta    mu_lambda   4000  0.00638     NA learning_2channel_instr         
+188 ED    mu_beta    mu_alpha0   4000  0.0328      NA learning_2channel_instr         
+189 ED    mu_beta    mu_beta0    4000 -0.0102      NA learning_2channel_instr         
+190 ED    mu_delta   mu_lambda   4000 -0.0257      NA learning_2channel_instr         
+191 ED    mu_delta   mu_alpha0   4000  0.419       NA learning_2channel_instr         
+192 ED    mu_delta   mu_beta0    4000  0.255       NA learning_2channel_instr         
+193 ED    mu_lambda  mu_alpha0   4000 -0.0255      NA learning_2channel_instr         
+194 ED    mu_lambda  mu_beta0    4000  0.00720     NA learning_2channel_instr         
+195 ED    mu_alpha0  mu_beta0    4000  0.398       NA learning_2channel_instr         
+196 IU    mu_alpha   mu_beta     4000 -0.0119      NA learning_2channels_instr_nobeta0
+197 IU    mu_alpha   mu_delta    4000  0.00587     NA learning_2channels_instr_nobeta0
+198 IU    mu_alpha   mu_lambda   4000  0.0465      NA learning_2channels_instr_nobeta0
+199 IU    mu_alpha   mu_alpha0   4000  0.0163      NA learning_2channels_instr_nobeta0
+200 IU    mu_beta    mu_delta    4000  0.00800     NA learning_2channels_instr_nobeta0
+201 IU    mu_beta    mu_lambda   4000  0.0750      NA learning_2channels_instr_nobeta0
+202 IU    mu_beta    mu_alpha0   4000  0.00709     NA learning_2channels_instr_nobeta0
+203 IU    mu_delta   mu_lambda   4000 -0.00345     NA learning_2channels_instr_nobeta0
+204 IU    mu_delta   mu_alpha0   4000 -0.0118      NA learning_2channels_instr_nobeta0
+205 IU    mu_lambda  mu_alpha0   4000  0.0163      NA learning_2channels_instr_nobeta0
+206 IA    mu_alpha   mu_beta     4000 -0.0427      NA learning_2channels_instr_nobeta0
+207 IA    mu_alpha   mu_delta    4000  0.0125      NA learning_2channels_instr_nobeta0
+208 IA    mu_alpha   mu_lambda   4000  0.0642      NA learning_2channels_instr_nobeta0
+209 IA    mu_alpha   mu_alpha0   4000  0.0183      NA learning_2channels_instr_nobeta0
+210 IA    mu_beta    mu_delta    4000  0.00479     NA learning_2channels_instr_nobeta0
+211 IA    mu_beta    mu_lambda   4000  0.0262      NA learning_2channels_instr_nobeta0
+212 IA    mu_beta    mu_alpha0   4000 -0.0368      NA learning_2channels_instr_nobeta0
+213 IA    mu_delta   mu_lambda   4000  0.0208      NA learning_2channels_instr_nobeta0
+214 IA    mu_delta   mu_alpha0   4000 -0.117       NA learning_2channels_instr_nobeta0
+215 IA    mu_lambda  mu_alpha0   4000 -0.0435      NA learning_2channels_instr_nobeta0
+216 EU    mu_alpha   mu_beta     4000 -0.0143      NA learning_2channels_instr_nobeta0
+217 EU    mu_alpha   mu_delta    4000  0.00378     NA learning_2channels_instr_nobeta0
+218 EU    mu_alpha   mu_lambda   4000  0.00507     NA learning_2channels_instr_nobeta0
+219 EU    mu_alpha   mu_alpha0   4000  0.0217      NA learning_2channels_instr_nobeta0
+220 EU    mu_beta    mu_delta    4000  0.0305      NA learning_2channels_instr_nobeta0
+221 EU    mu_beta    mu_lambda   4000  0.0374      NA learning_2channels_instr_nobeta0
+222 EU    mu_beta    mu_alpha0   4000  0.0156      NA learning_2channels_instr_nobeta0
+223 EU    mu_delta   mu_lambda   4000  0.0369      NA learning_2channels_instr_nobeta0
+224 EU    mu_delta   mu_alpha0   4000 -0.0694      NA learning_2channels_instr_nobeta0
+225 EU    mu_lambda  mu_alpha0   4000  0.0256      NA learning_2channels_instr_nobeta0
+226 ET    mu_alpha   mu_beta     4000  0.00826     NA learning_2channels_instr_nobeta0
+227 ET    mu_alpha   mu_delta    4000  0.0196      NA learning_2channels_instr_nobeta0
+228 ET    mu_alpha   mu_lambda   4000  0.0795      NA learning_2channels_instr_nobeta0
+229 ET    mu_alpha   mu_alpha0   4000  0.00480     NA learning_2channels_instr_nobeta0
+230 ET    mu_beta    mu_delta    4000  0.0164      NA learning_2channels_instr_nobeta0
+231 ET    mu_beta    mu_lambda   4000  0.00654     NA learning_2channels_instr_nobeta0
+232 ET    mu_beta    mu_alpha0   4000 -0.0158      NA learning_2channels_instr_nobeta0
+233 ET    mu_delta   mu_lambda   4000 -0.0153      NA learning_2channels_instr_nobeta0
+234 ET    mu_delta   mu_alpha0   4000 -0.0145      NA learning_2channels_instr_nobeta0
+235 ET    mu_lambda  mu_alpha0   4000 -0.0310      NA learning_2channels_instr_nobeta0
+236 ED    mu_alpha   mu_beta     4000  0.00815     NA learning_2channels_instr_nobeta0
+237 ED    mu_alpha   mu_delta    4000 -0.0501      NA learning_2channels_instr_nobeta0
+238 ED    mu_alpha   mu_lambda   4000  0.00403     NA learning_2channels_instr_nobeta0
+239 ED    mu_alpha   mu_alpha0   4000  0.00296     NA learning_2channels_instr_nobeta0
+240 ED    mu_beta    mu_delta    4000  0.0252      NA learning_2channels_instr_nobeta0
+241 ED    mu_beta    mu_lambda   4000  0.0182      NA learning_2channels_instr_nobeta0
+242 ED    mu_beta    mu_alpha0   4000  0.00388     NA learning_2channels_instr_nobeta0
+243 ED    mu_delta   mu_lambda   4000 -0.00906     NA learning_2channels_instr_nobeta0
+244 ED    mu_delta   mu_alpha0   4000 -0.122       NA learning_2channels_instr_nobeta0
+245 ED    mu_lambda  mu_alpha0   4000  0.0210      NA learning_2channels_instr_nobeta0
+
+==============================================================================
+12. PARTICIPANT CORRELATIONS (exploratory, separate from posterior dependence)
+==============================================================================
+No results available.
+
+==============================================================================
+13. INDIVIDUAL ALPHA ESTIMATES: distribution across participants
+==============================================================================
+# A tibble: 25 × 7
+   model                            group     n median_of_individual_medians   IQR minimum
+   <chr>                            <chr> <int>                        <dbl> <dbl>   <dbl>
+ 1 learning                         ED       24                         2.56  2.51  0.337 
+ 2 learning                         ET       25                         4.21  2.90  0.302 
+ 3 learning                         EU       26                         3.19  4.15  0.0987
+ 4 learning                         IA       32                         2.72  2.92  0.0910
+ 5 learning                         IU       20                         4.23  2.91  0.216 
+ 6 learning_2channel_instr          ED       24                         2.62  2.35  0.330 
+ 7 learning_2channel_instr          ET       25                         4.39  2.56  0.293 
+ 8 learning_2channel_instr          EU       26                         3.19  3.83  0.104 
+ 9 learning_2channel_instr          IA       32                         2.71  2.90  0.0898
+10 learning_2channel_instr          IU       20                         4.01  3.00  0.280 
+11 learning_2channels               ED       24                         2.61  2.37  0.333 
+12 learning_2channels               ET       25                         4.46  2.57  0.286 
+13 learning_2channels               EU       26                         3.19  3.82  0.107 
+14 learning_2channels               IA       32                         2.71  2.92  0.0836
+15 learning_2channels               IU       20                         4.00  3.01  0.279 
+16 learning_2channels_instr_nobeta0 ED       24                         2.43  2.45  0.369 
+17 learning_2channels_instr_nobeta0 ET       25                         4.24  2.55  0.318 
+18 learning_2channels_instr_nobeta0 EU       26                         3.21  3.88  0.103 
+19 learning_2channels_instr_nobeta0 IA       32                         2.73  2.78  0.101 
+20 learning_2channels_instr_nobeta0 IU       20                         3.96  2.99  0.257 
+21 simple                           ED       24                         2.43  2.44  0.358 
+22 simple                           ET       25                         4.25  2.71  0.393 
+23 simple                           EU       26                         2.97  3.69  0.104 
+24 simple                           IA       32                         2.51  2.76  0.157 
+25 simple                           IU       20                         3.88  3.03  0.274 
+   maximum
+     <dbl>
+ 1    5.62
+ 2    5.80
+ 3    5.85
+ 4    5.77
+ 5    5.85
+ 6    5.62
+ 7    5.80
+ 8    5.82
+ 9    5.75
+10    5.80
+11    5.60
+12    5.79
+13    5.81
+14    5.77
+15    5.81
+16    5.50
+17    5.78
+18    5.82
+19    5.70
+20    5.80
+21    5.50
+22    5.68
+23    5.78
+24    5.66
+25    5.80
+
+==============================================================================
+14. ALPHA0 AND RATIO WITH VS WITHOUT BETA0 (genuine fits only)
+==============================================================================
+# A tibble: 10 × 8
+   group parameter median_learning_2channel_instr median_learning_2channels_instr_nobeta0
+   <fct> <fct>                              <dbl>                                   <dbl>
+ 1 IU    mu_alpha0                         0.275                                  0.293  
+ 2 IU    ratio                             0.0745                                 0.0787 
+ 3 IA    mu_alpha0                         0.472                                  0.478  
+ 4 IA    ratio                             0.179                                  0.186  
+ 5 EU    mu_alpha0                         0.565                                  0.575  
+ 6 EU    ratio                             0.195                                  0.198  
+ 7 ET    mu_alpha0                         0.107                                  0.840  
+ 8 ET    ratio                             0.0258                                 0.208  
+ 9 ED    mu_alpha0                         0.162                                  0.0227 
+10 ED    ratio                             0.0667                                 0.00983
+   lower_learning_2channel_instr lower_learning_2channels_instr_nobeta0
+                           <dbl>                                  <dbl>
+ 1                       0.0872                                0.0917  
+ 2                       0.0236                                0.0242  
+ 3                       0.166                                 0.212   
+ 4                       0.0593                                0.0770  
+ 5                       0.251                                 0.337   
+ 6                       0.0796                                0.105   
+ 7                       0.00446                               0.455   
+ 8                       0.00109                               0.108   
+ 9                       0.0150                                0.000608
+10                       0.00623                               0.000242
+   upper_learning_2channel_instr upper_learning_2channels_instr_nobeta0
+                           <dbl>                                  <dbl>
+ 1                         0.474                                 0.499 
+ 2                         0.144                                 0.155 
+ 3                         0.750                                 0.798 
+ 4                         0.359                                 0.370 
+ 5                         0.800                                 0.803 
+ 6                         0.386                                 0.371 
+ 7                         0.622                                 1.30  
+ 8                         0.160                                 0.359 
+ 9                         0.470                                 0.127 
+10                         0.215                                 0.0596
+
+==============================================================================
+15. LOO COMPARISON (order_verified FALSE means provisional)
+==============================================================================
+# A tibble: 22 × 14
+   model                            elpd_diff se_diff elpd_loo se_elpd_loo p_loo se_p_loo looic
+   <chr>                                <dbl>   <dbl>    <dbl>       <dbl> <dbl>    <dbl> <dbl>
+ 1 learning_2channels                   0        0      -1454.        39.3  66.9     3.20 2908.
+ 2 learning_2channels_instr_nobeta0    -4.25     3.06   -1458.        39.3  61.5     3.11 2917.
+ 3 simple                             -11.7      5.48   -1466.        39.4  51.2     2.87 2932.
+ 4 learning                           -28.1      9.42   -1482.        41.4  69.5     3.33 2965.
+ 5 learning_2channels                   0        0      -2934.        48.0 122.      3.60 5868.
+ 6 learning_2channels_instr_nobeta0    -8.29     5.21   -2942.        48.2 113.      3.52 5885.
+ 7 learning                           -72.1     13.1    -3006.        49.3 104.      3.40 6012.
+ 8 simple                            -167.      17.7    -3102.        47.3  77.5     2.75 6203.
+ 9 learning_2channels                   0        0      -2123.        42.9  91.0     3.06 4245.
+10 learning_2channels_instr_nobeta0    -0.329    1.98   -2123.        42.9  84.8     2.95 4246.
+11 learning                           -21.3      7.23   -2144.        44.8  87.4     3.15 4288.
+12 simple                             -52.8     10.5    -2175.        42.9  64.2     2.53 4351.
+13 learning_2channel_instr              0        0      -1816.        42.9  83.3     3.38 3633.
+14 learning_2channels_instr_nobeta0    -0.452    3.69   -1817.        42.7  79.2     3.28 3634.
+15 learning_2channels                  -3.63     2.17   -1820.        42.9  86.3     3.43 3640.
+16 learning                           -64.8     11.1    -1881.        42.8  66.4     2.89 3763.
+17 simple                            -182.      18.0    -1998.        42.7  59.6     2.69 3996.
+18 learning_2channel_instr              0        0      -2055.        41.7  86.0     2.99 4110.
+19 learning_2channels                  -0.762    1.11   -2056.        41.7  85.1     2.98 4111.
+20 learning_2channels_instr_nobeta0   -47.2      9.48   -2102.        41.7  68.0     2.58 4204.
+21 simple                             -56.0     10.2    -2111.        41.7  61.5     2.47 4221.
+22 learning                          -161.      19.1    -2216.        46.4  87.0     3.05 4432.
+   se_looic group order_verified se_elpd n_bad_k max_k
+      <dbl> <chr> <lgl>            <dbl>   <int> <dbl>
+ 1     78.6 IU    FALSE             39.3       0 0.682
+ 2     78.6 IU    FALSE             39.3       0 0.667
+ 3     78.8 IU    FALSE             39.4       0 0.675
+ 4     82.8 IU    FALSE             41.4       0 0.692
+ 5     96.0 IA    FALSE             48.0       0 0.634
+ 6     96.3 IA    FALSE             48.2       0 0.676
+ 7     98.7 IA    FALSE             49.3       0 0.699
+ 8     94.5 IA    FALSE             47.3       0 0.594
+ 9     85.9 EU    FALSE             42.9       0 0.597
+10     85.7 EU    FALSE             42.9       0 0.507
+11     89.6 EU    FALSE             44.8       0 0.700
+12     85.9 EU    FALSE             42.9       0 0.501
+13     85.9 ET    FALSE             42.9       0 0.655
+14     85.4 ET    FALSE             42.7       3 0.790
+15     85.8 ET    FALSE             42.9       0 0.691
+16     85.6 ET    FALSE             42.8       0 0.664
+17     85.4 ET    FALSE             42.7       0 0.568
+18     83.5 ED    FALSE             41.7       0 0.688
+19     83.5 ED    FALSE             41.7       0 0.697
+20     83.3 ED    FALSE             41.7       0 0.662
+21     83.4 ED    FALSE             41.7       0 0.699
+22     92.7 ED    FALSE             46.4       0 0.677
+
+==============================================================================
+16. LOO PARETO K AND ABSOLUTE ELPD SCORES
+==============================================================================
+# A tibble: 25 × 11
+   group model                            elpd_loo se_elpd p_loo looic n_obs n_bad_k max_k
+   <chr> <chr>                               <dbl>   <dbl> <dbl> <dbl> <int>   <int> <dbl>
+ 1 IU    simple                             -1466.    39.4  51.2 2932.  4800       0 0.675
+ 2 IA    simple                             -3102.    47.3  77.5 6203.  7680       0 0.594
+ 3 EU    simple                             -2175.    42.9  64.2 4351.  6240       0 0.501
+ 4 ET    simple                             -1998.    42.7  59.6 3996.  6000       0 0.568
+ 5 ED    simple                             -2111.    41.7  61.5 4221.  5760       0 0.699
+ 6 IU    learning                           -1482.    41.4  69.5 2965.  4800       0 0.692
+ 7 IA    learning                           -3006.    49.3 104.  6012.  7680       0 0.699
+ 8 EU    learning                           -2144.    44.8  87.4 4288.  6240       0 0.700
+ 9 ET    learning                           -1881.    42.8  66.4 3763.  6000       0 0.664
+10 ED    learning                           -2216.    46.4  87.0 4432.  5760       0 0.677
+11 IU    learning_2channels                 -1454.    39.3  66.9 2908.  4800       0 0.682
+12 IA    learning_2channels                 -2934.    48.0 122.  5868.  7680       0 0.634
+13 EU    learning_2channels                 -2123.    42.9  91.0 4245.  6240       0 0.597
+14 ET    learning_2channels                 -1820.    42.9  86.3 3640.  6000       0 0.691
+15 ED    learning_2channels                 -2056.    41.7  85.1 4111.  5760       0 0.697
+16 IU    learning_2channel_instr            -1455.    39.3  66.9 2909.  4800       0 0.692
+17 IA    learning_2channel_instr            -2935.    48.0 123.  5869.  7680       0 0.604
+18 EU    learning_2channel_instr            -2123.    42.9  91.3 4246.  6240       0 0.644
+19 ET    learning_2channel_instr            -1816.    42.9  83.3 3633.  6000       0 0.655
+20 ED    learning_2channel_instr            -2055.    41.7  86.0 4110.  5760       0 0.688
+21 IU    learning_2channels_instr_nobeta0   -1458.    39.3  61.5 2917.  4800       0 0.667
+22 IA    learning_2channels_instr_nobeta0   -2942.    48.2 113.  5885.  7680       0 0.676
+23 EU    learning_2channels_instr_nobeta0   -2123.    42.9  84.8 4246.  6240       0 0.507
+24 ET    learning_2channels_instr_nobeta0   -1817.    42.7  79.2 3634.  6000       3 0.790
+25 ED    learning_2channels_instr_nobeta0   -2102.    41.7  68.0 4204.  5760       0 0.662
+   source                                                                                       
+   <chr>                                                                                        
+ 1 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/simple_unaw…
+ 2 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/simple_awar…
+ 3 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/simple_awar…
+ 4 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/simple_trut…
+ 5 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/simple_dece…
+ 6 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_un…
+ 7 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_aw…
+ 8 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_aw…
+ 9 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_tr…
+10 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_de…
+11 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/2channels_u…
+12 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/2channels_a…
+13 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/2channels_a…
+14 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/2channels_t…
+15 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/2channels_d…
+16 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+17 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+18 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+19 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+20 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+21 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+22 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+23 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+24 recomputed_from_fit_log_lik                                                                  
+25 /Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/loo/exp11_unaware/learning_2c…
+   order_verified
+   <lgl>         
+ 1 FALSE         
+ 2 FALSE         
+ 3 FALSE         
+ 4 FALSE         
+ 5 FALSE         
+ 6 FALSE         
+ 7 FALSE         
+ 8 FALSE         
+ 9 FALSE         
+10 FALSE         
+11 FALSE         
+12 FALSE         
+13 FALSE         
+14 FALSE         
+15 FALSE         
+16 FALSE         
+17 FALSE         
+18 FALSE         
+19 FALSE         
+20 FALSE         
+21 FALSE         
+22 FALSE         
+23 FALSE         
+24 FALSE         
+25 FALSE         
+
+==============================================================================
+17. MISSING FITS AND ANALYSIS ISSUES
+==============================================================================
+# A tibble: 10 × 4
+   group model                            stage                                      
+   <chr> <chr>                            <chr>                                      
+ 1 IU    learning_2channel_instr          participant pairs (verify Stan index order)
+ 2 IA    learning_2channel_instr          participant pairs (verify Stan index order)
+ 3 EU    learning_2channel_instr          participant pairs (verify Stan index order)
+ 4 ET    learning_2channel_instr          participant pairs (verify Stan index order)
+ 5 ED    learning_2channel_instr          participant pairs (verify Stan index order)
+ 6 IU    learning_2channels_instr_nobeta0 participant pairs (verify Stan index order)
+ 7 IA    learning_2channels_instr_nobeta0 participant pairs (verify Stan index order)
+ 8 EU    learning_2channels_instr_nobeta0 participant pairs (verify Stan index order)
+ 9 ET    learning_2channels_instr_nobeta0 participant pairs (verify Stan index order)
+10 ED    learning_2channels_instr_nobeta0 participant pairs (verify Stan index order)
+   message                                               
+   <chr>                                                 
+ 1 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 2 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 3 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 4 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 5 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 6 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 7 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 8 setequal(ps$index, seq_along(index_names)) is not TRUE
+ 9 setequal(ps$index, seq_along(index_names)) is not TRUE
+10 setequal(ps$index, seq_along(index_names)) is not TRUE

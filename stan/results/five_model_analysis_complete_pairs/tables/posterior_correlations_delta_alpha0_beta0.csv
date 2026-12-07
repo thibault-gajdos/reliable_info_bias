@@ -1,0 +1,28 @@
+"group","model","delta_alpha0","delta_beta0","alpha0_beta0","draws","status","fit_path"
+"IU","simple",NA,NA,NA,NA,"No requested pair estimated",NA
+"IU","learning",NA,NA,NA,NA,"No requested pair estimated",NA
+"IU","learning_2channels",0.0841882278293515,-0.035499968811069,-0.0444760248152903,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_unaware_exp11.rdata"
+"IU","learning_2channel_instr",0.0781066721521249,-0.00363283088008267,-0.0516675838602291,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channel_instr_unaware_exp11.rdata"
+"IU","learning_2channels_instr_nobeta0",-0.0117977124351788,NA,NA,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_instr_nobeta0_unaware_exp11.rdata"
+"IA","simple",NA,NA,NA,NA,"No requested pair estimated",NA
+"IA","learning",NA,NA,NA,NA,"No requested pair estimated",NA
+"IA","learning_2channels",0.370988996008451,0.0445176347925773,0.0521993263436022,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_aware_exp11.rdata"
+"IA","learning_2channel_instr",0.347406540965504,0.0387219492446455,0.0505225410335133,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channel_instr_aware_exp11.rdata"
+"IA","learning_2channels_instr_nobeta0",-0.117112179302827,NA,NA,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_instr_nobeta0_aware_exp11.rdata"
+"EU","simple",NA,NA,NA,NA,"No requested pair estimated",NA
+"EU","learning",NA,NA,NA,NA,"No requested pair estimated",NA
+"EU","learning_2channels",0.480742899188102,0.00823401968406906,0.0776260630929691,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_aware_exp12.rdata"
+"EU","learning_2channel_instr",0.509910185876387,0.0454032233968058,0.098169887751663,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channel_instr_aware_exp12.rdata"
+"EU","learning_2channels_instr_nobeta0",-0.0693860815120868,NA,NA,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_instr_nobeta0_aware_exp12.rdata"
+"ET","simple",NA,NA,NA,NA,"No requested pair estimated",NA
+"ET","learning",NA,NA,NA,NA,"No requested pair estimated",NA
+"ET","learning_2channels",0.556482045958479,-0.011004340470475,0.0184475667555845,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_truthful_exp13.rdata"
+"ET","learning_2channel_instr",0.421255209850088,-0.377607717727223,-0.639393560673417,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channel_instr_truthful_exp13.rdata"
+"ET","learning_2channels_instr_nobeta0",-0.0145059309809773,NA,NA,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_instr_nobeta0_truthful_exp13.rdata"
+"ET","learning_2channel_instr_beta0redblue",0.29512755897888,-0.0522252795370835,-0.006974183667403,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channel_instr_truthful_exp13_beta0redblue.rdata"
+"ED","simple",NA,NA,NA,NA,"No requested pair estimated",NA
+"ED","learning",NA,NA,NA,NA,"No requested pair estimated",NA
+"ED","learning_2channels",0.195090697084944,0.00947905217833804,0.00798115806005377,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_deceptive_exp13.rdata"
+"ED","learning_2channel_instr",0.418618370653584,0.25460942148596,0.397679900778427,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channel_instr_deceptive_exp13.rdata"
+"ED","learning_2channels_instr_nobeta0",-0.121907708160794,NA,NA,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channels_instr_nobeta0_deceptive_exp13.rdata"
+"ED","learning_2channel_instr_beta0redblue",0.281467504513928,-0.0165242564453231,-0.0368734189020248,4000,"OK","/Users/bty615/Documents/GitHub/reliable_info_bias/stan/results/fits/exp11_unaware/learning_2channel_instr_deceptive_exp13_beta0redblue.rdata"

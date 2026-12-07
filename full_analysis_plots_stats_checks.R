@@ -1185,3 +1185,665 @@ ggsave(
 
 
 
+
+
+
+
+library(tidyverse)
+library(posterior)
+library(cmdstanr)
+
+##################################################
+## PATHS AND GROUPS
+##################################################
+
+project_dir <- "~/Documents/GitHub/reliable_info_bias"
+
+fits_dir <- file.path(
+  project_dir,
+  "stan/results/fits/exp11_unaware"
+)
+
+groups <- tibble(
+  group = c(
+    "Implicit Unaware",
+    "Implicit Aware",
+    "Explicit Undirected",
+    "Explicit True",
+    "Explicit Deceptive"
+  ),
+  file = c(
+    "learning_2channel_instr_unaware_exp11.rdata",
+    "learning_2channel_instr_aware_exp11.rdata",
+    "learning_2channel_instr_aware_exp12.rdata",
+    "learning_2channel_instr_truthful_exp13.rdata",
+    "learning_2channel_instr_deceptive_exp13.rdata"
+  )
+)
+
+group_levels <- groups$group
+
+##################################################
+## INITIALISE RESULTS
+##################################################
+
+all_checks <- list()
+all_draws <- list()
+all_results <- list()
+all_contrasts <- list()
+all_individual <- list()
+
+##################################################
+## LOOP THROUGH GROUPS
+##################################################
+
+for (g in seq_len(nrow(groups))) {
+  
+  group_name <- groups$group[g]
+  
+  cat("\n====================================\n")
+  cat(group_name, "\n")
+  cat("====================================\n")
+  
+  ##################################################
+  ## LOAD FIT
+  ##################################################
+  
+  fit_file <- file.path(
+    fits_dir,
+    groups$file[g]
+  )
+  
+  if (!file.exists(fit_file)) {
+    stop("Missing fit: ", fit_file)
+  }
+  
+  # Separate environment prevents objects from a
+  # previous fit being accidentally reused.
+  
+  fit_env <- new.env()
+  
+  load(fit_file, envir = fit_env)
+  
+  if (!all(c("fit", "data_list") %in% ls(fit_env))) {
+    stop("Missing fit or data_list in: ", fit_file)
+  }
+  
+  fit <- fit_env$fit
+  data_list <- fit_env$data_list
+  
+  N <- data_list$N
+  instr <- data_list$instr
+  
+  stopifnot(
+    length(instr) == N,
+    all(instr %in% 1:4)
+  )
+  
+  ##################################################
+  ## CHECK TRUE BASE-RATE COLOUR
+  ##################################################
+  
+  proportion_blue <- sapply(
+    seq_len(N),
+    function(n) {
+      mean(
+        data_list$feedback[
+          n, seq_len(data_list$Tsubj[n])
+        ]
+      )
+    }
+  )
+  
+  stopifnot(
+    !anyNA(proportion_blue),
+    all(proportion_blue != 0.5)
+  )
+  
+  true_colour <- if_else(
+    proportion_blue > 0.5,
+    "Blue",
+    "Red"
+  )
+  
+  instructed_colour <- case_when(
+    instr == 1 ~ "Blue",
+    instr == 2 ~ "Red",
+    instr == 3 ~ "Undirected",
+    instr == 4 ~ "None"
+  )
+  
+  ##################################################
+  ## CHECK INSTRUCTION CODING
+  ##################################################
+  
+  check <- tibble(
+    group = group_name,
+    participant = seq_len(N),
+    instruction = instr,
+    instructed_colour = instructed_colour,
+    proportion_blue = proportion_blue,
+    true_colour = true_colour,
+    truthful = case_when(
+      instr %in% c(1, 2) ~
+        instructed_colour == true_colour,
+      TRUE ~ NA
+    )
+  )
+  
+  print(check, n = Inf)
+  
+  print(
+    table(
+      check$instructed_colour,
+      check$true_colour
+    )
+  )
+  
+  # Check that the fitted group is correctly labelled
+  
+  if (group_name == "Explicit True") {
+    
+    stopifnot(
+      N == 25,
+      all(instr %in% c(1, 2)),
+      all(check$truthful)
+    )
+    
+  } else if (group_name == "Explicit Deceptive") {
+    
+    stopifnot(
+      N == 24,
+      all(instr %in% c(1, 2)),
+      all(!check$truthful)
+    )
+    
+  } else if (group_name == "Explicit Undirected") {
+    
+    stopifnot(
+      N == 26,
+      all(instr == 3)
+    )
+    
+  } else if (group_name == "Implicit Aware") {
+    
+    stopifnot(
+      N == 32,
+      all(instr == 4)
+    )
+    
+  } else if (group_name == "Implicit Unaware") {
+    
+    stopifnot(
+      N == 20,
+      all(instr == 4)
+    )
+  }
+  
+  all_checks[[g]] <- check
+  
+  ##################################################
+  ## EXTRACT INDIVIDUAL BETA0 POSTERIOR DRAWS
+  ##################################################
+  
+  beta0_names <- paste0(
+    "params[", seq_len(N), ",5]"
+  )
+  
+  beta0_draws <- as_draws_matrix(
+    fit$draws(variables = beta0_names)
+  )
+  
+  beta0_draws <- beta0_draws[
+    , beta0_names,
+    drop = FALSE
+  ]
+  
+  ##################################################
+  ## INDIVIDUAL POSTERIOR ESTIMATES
+  ##################################################
+  
+  individual <- tibble(
+    group = group_name,
+    participant = seq_len(N),
+    true_colour = true_colour,
+    instructed_colour = instructed_colour,
+    posterior_mean = colMeans(beta0_draws),
+    lower_CrI = apply(
+      beta0_draws, 2, quantile, 0.025
+    ),
+    upper_CrI = apply(
+      beta0_draws, 2, quantile, 0.975
+    )
+  )
+  
+  all_individual[[g]] <- individual
+  
+  ##################################################
+  ## DEFINE COLOUR COMPARISONS
+  ##################################################
+  
+  comparisons <- list(
+    "True base-rate colour" = true_colour
+  )
+  
+  # Only directed groups have an instructed colour.
+  
+  if (all(instr %in% c(1, 2))) {
+    
+    comparisons[["Instructed colour"]] <-
+      instructed_colour
+  }
+  
+  ##################################################
+  ## POSTERIOR MEANS BY COLOUR
+  ##################################################
+  
+  for (comparison_name in names(comparisons)) {
+    
+    colour <- comparisons[[comparison_name]]
+    
+    stopifnot(
+      any(colour == "Blue"),
+      any(colour == "Red")
+    )
+    
+    blue_draws <- rowMeans(
+      beta0_draws[
+        , colour == "Blue",
+        drop = FALSE
+      ]
+    )
+    
+    red_draws <- rowMeans(
+      beta0_draws[
+        , colour == "Red",
+        drop = FALSE
+      ]
+    )
+    
+    results <- tibble(
+      group = group_name,
+      comparison = comparison_name,
+      colour = c("Blue", "Red"),
+      N = c(
+        sum(colour == "Blue"),
+        sum(colour == "Red")
+      ),
+      posterior_mean = c(
+        mean(blue_draws),
+        mean(red_draws)
+      ),
+      lower_CrI = c(
+        quantile(blue_draws, 0.025),
+        quantile(red_draws, 0.025)
+      ),
+      upper_CrI = c(
+        quantile(blue_draws, 0.975),
+        quantile(red_draws, 0.975)
+      ),
+      P_positive = c(
+        mean(blue_draws > 0),
+        mean(red_draws > 0)
+      )
+    )
+    
+    ##################################################
+    ## POSTERIOR CONTRAST: BLUE - RED
+    ##################################################
+    
+    difference <- blue_draws - red_draws
+    
+    contrast <- tibble(
+      group = group_name,
+      comparison = comparison_name,
+      contrast = "Blue - Red",
+      posterior_mean = mean(difference),
+      lower_CrI = quantile(
+        difference, 0.025
+      ),
+      upper_CrI = quantile(
+        difference, 0.975
+      ),
+      P_positive = mean(difference > 0)
+    )
+    
+    ##################################################
+    ## STORE POSTERIOR DRAWS
+    ##################################################
+    
+    plot_data <- tibble(
+      draw = seq_along(blue_draws),
+      Blue = blue_draws,
+      Red = red_draws
+    ) %>%
+      pivot_longer(
+        cols = c(Blue, Red),
+        names_to = "colour",
+        values_to = "beta0"
+      ) %>%
+      mutate(
+        group = group_name,
+        comparison = comparison_name
+      )
+    
+    key <- paste(
+      group_name,
+      comparison_name,
+      sep = "_"
+    )
+    
+    all_draws[[key]] <- plot_data
+    all_results[[key]] <- results
+    all_contrasts[[key]] <- contrast
+  }
+}
+
+##################################################
+## COMBINE RESULTS
+##################################################
+
+checks <- bind_rows(all_checks)
+
+results <- bind_rows(all_results) %>%
+  mutate(
+    group = factor(group, levels = group_levels)
+  )
+
+contrasts <- bind_rows(all_contrasts) %>%
+  mutate(
+    group = factor(group, levels = group_levels)
+  )
+
+plot_data <- bind_rows(all_draws) %>%
+  mutate(
+    group = factor(group, levels = group_levels)
+  )
+
+individual <- bind_rows(all_individual) %>%
+  mutate(
+    group = factor(group, levels = group_levels)
+  )
+
+##################################################
+## PRINT RESULTS
+##################################################
+
+cat("\nPOSTERIOR MEANS BY COLOUR\n")
+
+print(results, n = Inf, width = Inf)
+
+cat("\nPOSTERIOR CONTRASTS: BLUE - RED\n")
+
+print(contrasts, n = Inf, width = Inf)
+
+##################################################
+## PLOT THEME
+##################################################
+
+colour_values <- c(
+  "Blue" = "steelblue",
+  "Red" = "firebrick"
+)
+
+publication_theme <- theme_classic(
+  base_size = 15
+) +
+  theme(
+    legend.position = "bottom",
+    strip.background = element_rect(
+      fill = "grey90",
+      colour = "grey40"
+    ),
+    strip.text = element_text(
+      face = "bold"
+    ),
+    axis.title = element_text(size = 16),
+    axis.text = element_text(size = 13)
+  )
+
+##################################################
+## FIGURE 1: TRUE BASE-RATE COLOUR
+## ALL FIVE GROUPS
+##################################################
+
+p1 <- plot_data %>%
+  filter(comparison == "True base-rate colour") %>%
+  ggplot(
+    aes(
+      x = beta0,
+      colour = colour,
+      fill = colour
+    )
+  ) +
+  geom_density(
+    alpha = 0.15,
+    linewidth = 1
+  ) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed"
+  ) +
+  facet_wrap(
+    ~ group,
+    nrow = 1
+  ) +
+  scale_colour_manual(values = colour_values) +
+  scale_fill_manual(values = colour_values) +
+  labs(
+    x = expression(beta[0]),
+    y = "Posterior density",
+    colour = "True base-rate colour",
+    fill = "True base-rate colour"
+  ) +
+  publication_theme
+
+print(p1)
+
+##################################################
+## FIGURE 2: INSTRUCTED COLOUR
+## EXPLICIT TRUE AND DECEPTIVE
+##################################################
+
+p2 <- plot_data %>%
+  filter(comparison == "Instructed colour") %>%
+  ggplot(
+    aes(
+      x = beta0,
+      colour = colour,
+      fill = colour
+    )
+  ) +
+  geom_density(
+    alpha = 0.15,
+    linewidth = 1
+  ) +
+  geom_vline(
+    xintercept = 0,
+    linetype = "dashed"
+  ) +
+  facet_wrap(
+    ~ group,
+    nrow = 1
+  ) +
+  scale_colour_manual(values = colour_values) +
+  scale_fill_manual(values = colour_values) +
+  labs(
+    x = expression(beta[0]),
+    y = "Posterior density",
+    colour = "Instructed colour",
+    fill = "Instructed colour"
+  ) +
+  publication_theme
+
+print(p2)
+
+##################################################
+## FIGURE 3: INDIVIDUAL BETA0 ESTIMATES
+## ALL FIVE GROUPS
+##################################################
+
+p3 <- ggplot(
+  individual,
+  aes(
+    x = true_colour,
+    y = posterior_mean,
+    colour = true_colour
+  )
+) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed"
+  ) +
+  geom_pointrange(
+    aes(
+      ymin = lower_CrI,
+      ymax = upper_CrI
+    ),
+    position = position_jitter(
+      width = 0.12,
+      height = 0,
+      seed = 123
+    ),
+    alpha = 0.7,
+    linewidth = 0.4
+  ) +
+  facet_wrap(
+    ~ group,
+    nrow = 1
+  ) +
+  scale_colour_manual(values = colour_values) +
+  labs(
+    x = "True base-rate colour",
+    y = expression(beta[0])
+  ) +
+  publication_theme +
+  theme(legend.position = "none")
+
+print(p3)
+
+##################################################
+## FIGURE 4: INDIVIDUAL BETA0 ESTIMATES
+## BY INSTRUCTED COLOUR
+##################################################
+
+p4 <- individual %>%
+  filter(
+    group %in% c(
+      "Explicit True",
+      "Explicit Deceptive"
+    )
+  ) %>%
+  ggplot(
+    aes(
+      x = instructed_colour,
+      y = posterior_mean,
+      colour = instructed_colour
+    )
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed"
+  ) +
+  geom_pointrange(
+    aes(
+      ymin = lower_CrI,
+      ymax = upper_CrI
+    ),
+    position = position_jitter(
+      width = 0.12,
+      height = 0,
+      seed = 123
+    ),
+    alpha = 0.7,
+    linewidth = 0.5
+  ) +
+  facet_wrap(
+    ~ group,
+    nrow = 1
+  ) +
+  scale_colour_manual(values = colour_values) +
+  labs(
+    x = "Instructed colour",
+    y = expression(beta[0])
+  ) +
+  publication_theme +
+  theme(legend.position = "none")
+
+print(p4)
+
+##################################################
+## CONTRAST OF CONTRASTS
+## EXPLICIT DECEPTIVE VS EXPLICIT TRUE
+##################################################
+
+instruction_differences <- plot_data %>%
+  filter(comparison == "Instructed colour") %>%
+  select(group, draw, colour, beta0) %>%
+  pivot_wider(
+    names_from = colour,
+    values_from = beta0
+  ) %>%
+  mutate(difference = Blue - Red) %>%
+  select(group, draw, difference) %>%
+  pivot_wider(
+    names_from = group,
+    values_from = difference
+  )
+
+difference_between_groups <-
+  instruction_differences$`Explicit Deceptive` -
+  instruction_differences$`Explicit True`
+
+interaction_contrast <- tibble(
+  contrast = "(ED Blue - Red) - (ET Blue - Red)",
+  posterior_mean = mean(difference_between_groups),
+  lower_CrI = quantile(
+    difference_between_groups, 0.025
+  ),
+  upper_CrI = quantile(
+    difference_between_groups, 0.975
+  ),
+  P_positive = mean(
+    difference_between_groups > 0
+  )
+)
+
+cat("\nDIFFERENCE IN INSTRUCTION EFFECT\n")
+
+print(interaction_contrast, width = Inf)
+
+##################################################
+## SAVE FIGURES
+##################################################
+
+output_dir <- file.path(
+  project_dir,
+  "stan/results/beta0_by_colour"
+)
+
+dir.create(
+  output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+ggsave(
+  file.path(output_dir, "beta0_true_colour.png"),
+  p1, width = 16, height = 4.5, dpi = 300
+)
+
+ggsave(
+  file.path(output_dir, "beta0_instructed_colour.png"),
+  p2, width = 9, height = 5, dpi = 300
+)
+
+ggsave(
+  file.path(output_dir, "beta0_individual_true_colour.png"),
+  p3, width = 16, height = 5, dpi = 300
+)
+
+ggsave(
+  file.path(output_dir, "beta0_individual_instructed_colour.png"),
+  p4, width = 9, height = 5, dpi = 300
+)

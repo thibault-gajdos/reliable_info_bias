@@ -130,7 +130,7 @@ generated quantities {
     real mu_alpha  = Phi_approx(mu_pr[1]) * 6;
     real mu_beta   = mu_pr[2];
     real mu_lambda = Phi_approx(mu_pr[3]);
-    real mu_delta  = Phi_approx(mu_pr[4]) * 2.0;
+    real mu_delta  = Phi_approx(mu_pr[4]);
 
     int k = 0;
     for (n in 1:N) {

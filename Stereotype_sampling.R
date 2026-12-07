@@ -2535,3 +2535,294 @@ cat("\nPDF saved to:\n", normalizePath(pdf_file), "\n")
 cat("The historical 70%/80% benchmark requires the old task's exact adviser-generation rules.\n")
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ================================================================
+# STUDY 2: OPTIMISE REAL STIMULI -- 240 UNIQUE OCCUPATION PAIRS
+# Source in RStudio; choose ORIGINAL Beucler database CSV.
+# Exact prior quotas, global optimisation of 5 x 5 grid counts.
+# No mean typicality restriction. Original data are never overwritten.
+# ================================================================
+# Once only, if needed: install.packages(c("highs", "Matrix"))
+if (!requireNamespace("highs", quietly = TRUE) ||
+    !requireNamespace("Matrix", quietly = TRUE)) {
+  stop('Install packages first: install.packages(c("highs", "Matrix"))')
+}
+set.seed(20261203)
+args <- commandArgs(trailingOnly = TRUE)
+input <- if (length(args)) args[1] else file.choose()
+root <- path.expand("~/Library/CloudStorage/OneDrive-QueenMaryUniversityofLondon/New Exp")
+if (!dir.exists(root)) root <- dirname(input)
+out <- if (length(args) >= 2) args[2] else file.path(root, "sampling_240_optimised")
+dir.create(out, recursive = TRUE, showWarnings = FALSE)
+N <- 240L
+quota <- 24L
+G <- 5L
+seed <- 20261203L
+# 1. CLEAN AND STANDARDISE (same rules as existing sampling scripts)
+d <- read.csv(input, stringsAsFactors = FALSE, check.names = FALSE)
+needed <- c("group1", "group2", "adjective", "score1_gpt4", "score2_gpt4")
+stopifnot(all(needed %in% names(d)))
+d$database_row <- seq_len(nrow(d))
+for (k in needed[1:3]) d[[k]] <- trimws(d[[k]])
+for (k in needed[4:5]) d[[k]] <- suppressWarnings(as.numeric(d[[k]]))
+exclude <- c("sixteen year old", "hippy", "environmental activist")
+d <- subset(d, complete.cases(d[needed]) & nzchar(group1) & nzchar(group2) &
+              nzchar(adjective) & group1 != group2 &
+              !tolower(group1) %in% exclude & !tolower(group2) %in% exclude &
+              score1_gpt4 > 0 & score1_gpt4 <= 100 &
+              score2_gpt4 > 0 & score2_gpt4 <= 100)
+jobs <- sort(unique(c(d$group1, d$group2)), method = "radix")
+first <- match(d$group1, jobs) < match(d$group2, jobs)
+d$occupation_A <- ifelse(first, d$group1, d$group2)
+d$occupation_B <- ifelse(first, d$group2, d$group1)
+d$occupation_pair <- paste(d$occupation_A, d$occupation_B, sep = " / ")
+d$score_A <- ifelse(first, d$score1_gpt4, d$score2_gpt4)
+d$score_B <- ifelse(first, d$score2_gpt4, d$score1_gpt4)
+if (anyDuplicated(d[c("occupation_A", "occupation_B", "adjective")]))
+  stop("Duplicate pair/adjective combinations in original inventory; inspect before sampling.")
+d$probability_A <- with(d, score_A / (score_A + score_B))
+d <- d[d$probability_A >= .25 & d$probability_A <= .75, , drop = FALSE]
+stopifnot(nrow(d) > 0, length(unique(d$occupation_pair)) >= N)
+d$probability_B <- 1 - d$probability_A
+d$probability_favoured <- pmax(d$probability_A, d$probability_B)
+d$log_odds_A <- log(d$score_A / d$score_B)
+d$stereotype_strength <- abs(d$log_odds_A)
+d$typicality_difference <- abs(d$score_A - d$score_B)
+d$population_base_rate_A <- d$population_base_rate_B <- 0.5
+breaks <- seq(25, 75, by = 5)
+labels <- c(paste0(breaks[1:9], "-<", breaks[2:10], "%"), "70-75%")
+bin <- function(p) {
+  x <- round(100*p, 10); x[x == 75] <- 75 - 1e-9
+  cut(x, breaks, labels = labels, right = FALSE, include.lowest = TRUE)
+}
+cell <- function(a,b) pmin(G, floor(a/(100/G))+1L) + G*(pmin(G, floor(b/(100/G))+1L)-1L)
+d$probability_range <- bin(d$probability_A)
+d$spatial_cell <- cell(d$score_A, d$score_B)
+d$typicality_region <- paste(ifelse(d$score_A >= 50, "A high", "A low"),
+                             ifelse(d$score_B >= 50, "B high", "B low"), sep = " / ")
+# Preserve old export's 10 x 10 diagnostic columns, in addition to 5 x 5 grid.
+d$grid_A <- pmin(10L, floor(d$score_A/10)+1L)
+d$grid_B <- pmin(10L, floor(d$score_B/10)+1L)
+d$grid_cell <- d$grid_A + 10L*(d$grid_B-1L)
+stopifnot(!anyNA(d$probability_range))
+# 2. FEASIBILITY AND CANDIDATE REDUCTION
+# Rows with same pair, prior bin and 5x5 cell are interchangeable for
+# this objective. Retain a seeded random representative per combination.
+# No information relevant to the specified optimisation is lost.
+pair_names <- sort(unique(d$occupation_pair))
+active <- sort(unique(d$spatial_cell))
+B <- length(labels); P <- length(pair_names); C <- length(active)
+cat("Eligible rows:", nrow(d), "\nUnique pairs:", P, "\nNonempty grid cells:", C, "\n")
+capacity <- sapply(labels, function(z) length(unique(d$occupation_pair[d$probability_range == z])))
+print(capacity)
+if (any(capacity < quota)) stop("At least one bin contains fewer than 24 eligible unique pairs.")
+ix <- sample.int(nrow(d))
+key <- paste(d$occupation_pair[ix], d$probability_range[ix], d$spatial_cell[ix], sep = "\t")
+can <- d[ix[!duplicated(key)], , drop = FALSE]
+K <- nrow(can)
+p <- match(can$occupation_pair, pair_names)
+b <- as.integer(can$probability_range)
+g <- match(can$spatial_cell, active)
+# 3. MIXED INTEGER LINEAR OPTIMISATION
+# x_i in {0,1} selects a candidate. Each pair <=1; each bin =24.
+# Objective: minimise sum of squared counts across nonempty cells.
+# Since sum(counts)=240, this also minimises sum((count-240/C)^2).
+# Encode squared counts with incremental costs 1,3,5,... (linear model).
+# Auxiliary slots may be continuous: at optimum, cheapest slots fill first.
+cap <- sapply(seq_len(C), function(j) min(N, length(unique(p[g == j]))))
+slot_cell <- rep(seq_len(C), cap)
+slot_k <- sequence(cap)
+M <- length(slot_k)
+A <- Matrix::sparseMatrix(
+  i = c(p, P+b, P+B+g, P+B+slot_cell),
+  j = c(seq_len(K), seq_len(K), seq_len(K), K+seq_len(M)),
+  x = c(rep(1, 3*K), rep(-1, M)),
+  dims = c(P+B+C, K+M))
+# No arbitrary tradeoff weights: exact quotas, then minimise grid imbalance.
+sol <- highs::highs_solve(
+  L = c(rep(0, K), 2*slot_k-1),
+  lower = rep(0, K+M), upper = rep(1, K+M),
+  A = A,
+  lhs = c(rep(-Inf, P), rep(quota, B), rep(0, C)),
+  rhs = c(rep(1, P), rep(quota, B), rep(0, C)),
+  types = c(rep("I", K), rep("C", M)),
+  maximum = FALSE,
+  control = highs::highs_control(threads = 1L, time_limit = 180,
+                                 mip_rel_gap = 0, log_to_console = TRUE))
+cat("\nSolver status:", sol$status_message, "\n")
+x <- sol$primal_solution
+if (length(x) != K+M || any(!is.finite(x)) ||
+    any(abs(x[seq_len(K)] - round(x[seq_len(K)])) > 1e-5)) {
+  stop("No validated integer solution. Exact quotas may be infeasible or solver timed out.")
+}
+s <- can[which(x[seq_len(K)] > .5), , drop = FALSE]
+if (nrow(s) != N || anyDuplicated(s$occupation_pair) ||
+    any(as.integer(table(s$probability_range)) != quota))
+  stop("Solver did not produce a feasible 240-item exact-quota solution. No sample exported.")
+if (!identical(tolower(trimws(sol$status_message)), "optimal"))
+  warning("Feasible sample obtained; global optimum not certified. See solver_status.txt.")
+s <- s[sample.int(N), , drop = FALSE]
+s$item_id <- sprintf("S%03d", seq_len(N))
+cols <- c("item_id", "database_row", "occupation_pair", "occupation_A", "occupation_B", "adjective",
+          "score_A", "score_B", "typicality_difference", "log_odds_A", "stereotype_strength",
+          "population_base_rate_A", "population_base_rate_B", "probability_A", "probability_B",
+          "probability_favoured", "probability_range", "typicality_region", "grid_A", "grid_B", "grid_cell", "spatial_cell")
+s <- s[cols]
+write.csv(s, file.path(out, "experiment_items_240.csv"), row.names = FALSE)
+counts <- tabulate(match(s$spatial_cell, active), nbins=C)
+writeLines(c(paste("Solver status:", sol$status_message), paste("Seed:", seed),
+             paste("Squared cell counts:", sum(counts^2)),
+             paste("Ideal mean count per eligible cell:", N/C),
+             paste("Cell count range:", paste(range(counts), collapse=" to ")),
+             capture.output(print(sol$info))), file.path(out, "solver_status.txt"))
+# 4. COMPARE AGAINST THE EXISTING REAL SAMPLES (if available)
+samples <- list(Optimised=s)
+for (nm in c("Random", "Spatial")) {
+  folder <- if (nm=="Random") "sampling_240_unique_pairs" else "sampling_240_spatially_balanced"
+  f <- file.path(root, folder, "experiment_items_240.csv")
+  if (file.exists(f)) {
+    z <- read.csv(f, stringsAsFactors=FALSE)
+    if (nrow(z)==N && all(c("occupation_pair","score_A","score_B","probability_A") %in% names(z)) &&
+        !anyDuplicated(z$occupation_pair) && all(is.finite(z$probability_A)) &&
+        all(z$probability_A >= .25 & z$probability_A <= .75)) {
+      z$probability_range <- bin(z$probability_A)
+      z$spatial_cell <- cell(z$score_A,z$score_B)
+      samples[[nm]] <- z
+    } else warning("Skipping incompatible existing sample: ", f)
+  }
+}
+# 5. EXACT BAYESIAN EVALUATION (same six advisers and reliability levels)
+# Main rule reproduces earlier comparison script: exclude all-identical
+# reliability sequences, NOT unanimous guesses. Also evaluate alternatives.
+r <- as.matrix(expand.grid(rep(list(c(.50,.55,.65)),6)))
+guess <- as.matrix(expand.grid(rep(list(0:1),6)))
+R <- r[rep(seq_len(nrow(r)), each=nrow(guess)),,drop=FALSE]
+D <- guess[rep(seq_len(nrow(guess)), times=nrow(r)),,drop=FALSE]
+la <- apply(ifelse(D==1,R,1-R),1,prod)
+lb <- apply(ifelse(D==0,R,1-R),1,prod)
+same <- apply(R,1,function(z) length(unique(z))==1L)
+unanimous <- rowSums(D) %in% c(0,6)
+rules <- list(Unrestricted=rep(TRUE,length(la)), Mixed=!same,
+              Mixed_nonunanimous=!same & !unanimous)
+posterior_breaks <- seq(0,1,.05)
+metrics <- function(priors, keep) {
+  # Conditional likelihood normalised separately for each correct job.
+  # Valid for joint rejection of full reliability/guess sequence given truth.
+  a <- la[keep]; b <- lb[keep]; a <- a/sum(a); b <- b/sum(b)
+  ev <- log(a/b); ev[abs(ev)<1e-10] <- 0
+  res <- vapply(priors,function(p) {
+    mass <- p*a+(1-p)*b; post <- p*a/mass
+    S <- qlogis(p); if(abs(S)<1e-10) S <- 0
+    con <- S*ev < -1e-10
+    over <- con & S*(S+ev) < -1e-10
+    h <- rowsum(matrix(mass,ncol=1), cut(post,posterior_breaks,include.lowest=TRUE,labels=FALSE),reorder=FALSE)
+    hist <- numeric(20); hist[as.integer(rownames(h))] <- h[,1]
+    c(prior_only=max(p,1-p), accuracy=sum(pmax(p*a,(1-p)*b)),
+      conflict=sum(mass[con]), override=sum(mass[over]), hist)
+  },numeric(24))
+  rowMeans(res)
+}
+summary_rows <- list(); histograms <- list(); main <- list()
+for (nm in names(samples)) {
+  z <- samples[[nm]]
+  for (rule in names(rules)) {
+    m <- metrics(z$probability_A, rules[[rule]])
+    cc <- tabulate(match(z$spatial_cell,active),nbins=C)
+    pc <- as.integer(table(z$probability_range))
+    summary_rows[[length(summary_rows)+1L]] <- data.frame(sample=nm,rule=rule,
+                                                          n=nrow(z),unique_pairs=length(unique(z$occupation_pair)),
+                                                          prior_only=100*m[1],accuracy=100*m[2],adviser_gain=100*(m[2]-m[1]),
+                                                          conflict=100*m[3],override=100*m[4],
+                                                          override_given_conflict=if(m[3]>0)100*m[4]/m[3] else NA_real_,
+                                                          prior_bin_RMSE=sqrt(mean((pc-quota)^2)),grid_RMSE=sqrt(mean((cc-N/C)^2)),
+                                                          occupied_cells=sum(cc>0),grid_squared_counts=sum(cc^2),row.names=NULL)
+    if(rule=="Mixed") {histograms[[nm]] <- 100*m[5:24]; main[[nm]] <- m[1:4]}
+  }
+}
+summary <- do.call(rbind,summary_rows)
+benchmark <- 100*metrics(.65,rules$Mixed)[2]
+print(summary, row.names=FALSE, digits=4)
+cat("Fixed 65% prior benchmark (mixed reliabilities):", benchmark,"%\n")
+write.csv(summary,file.path(out,"sampling_comparison.csv"),row.names=FALSE)
+# 6. PLOTS -- PNG ONLY
+n <- length(samples); colours <- c("#16858b","#777e80","#3677a0")[seq_len(n)]
+start_png <- function(name, width=1600,height=800) {
+  png(file.path(out,name),width=width,height=height,res=150)
+}
+start_png("01_typicality_space.png",width=600*n,height=650)
+par(mfrow=c(1,n),mar=c(4.5,4.5,3,1))
+for (i in seq_along(samples)) {
+  z <- samples[[i]]
+  plot(d$score_A,d$score_B,pch=16,cex=.25,col=adjustcolor("grey55",.12),
+       xlim=c(0,100),ylim=c(0,100),xaxs="i",yaxs="i",asp=1,
+       xlab="Typicality A",ylab="Typicality B",main=names(samples)[i])
+  abline(h=seq(20,80,20),v=seq(20,80,20),col="grey85")
+  abline(0,1,lty=2); abline(0,1/3,lty=3); abline(0,3,lty=3)
+  points(z$score_A,z$score_B,pch=16,cex=.7,col=colours[i])
+}
+dev.off()
+start_png("02_prior_distribution.png",width=600*n,height=650)
+par(mfrow=c(1,n),mar=c(6,4,3,1))
+ymax <- max(quota,unlist(lapply(samples,function(z) table(z$probability_range))))*1.15
+for(i in seq_along(samples)) {
+  barplot(table(samples[[i]]$probability_range),las=2,col=colours[i],ylim=c(0,ymax),
+          main=names(samples)[i],ylab="Items")
+  abline(h=quota,lty=2,lwd=2)
+}
+dev.off()
+start_png("03_grid_cell_counts.png",width=600*n,height=650)
+par(mfrow=c(1,n),mar=c(4,4,3,1))
+maxcount <- max(unlist(lapply(samples,function(z) tabulate(z$spatial_cell,nbins=G^2))))
+for(i in seq_along(samples)) {
+  count <- tabulate(samples[[i]]$spatial_cell,nbins=G^2)
+  count[!seq_len(G^2) %in% active] <- NA_integer_
+  mat <- matrix(count,nrow=G)
+  image(seq(10,90,20),seq(10,90,20),mat,zlim=c(0,maxcount),
+        col=colorRampPalette(c("white",colours[i]))(101),asp=1,
+        xlab="Typicality A",ylab="Typicality B",main=names(samples)[i])
+  abline(h=seq(0,100,20),v=seq(0,100,20),col="grey70")
+  for(j in seq_len(G^2)) text(10+20*((j-1)%%G),10+20*((j-1)%/%G),
+                              if(is.na(count[j])) "-" else count[j],col=if(!is.na(count[j]) && count[j]>.7*maxcount) "white" else "black")
+}
+dev.off()
+start_png("04_bayesian_comparison.png")
+par(mfrow=c(1,2),mar=c(5,4.5,3,1))
+mm <- 100*do.call(cbind,main)
+barplot(mm[1:2,,drop=FALSE],beside=TRUE,col=c("grey70","#16858b"),ylim=c(0,100),
+        ylab="Expected accuracy (%)",main="Prior only vs prior + advisers")
+abline(h=benchmark,lty=2); legend("topleft",c("Prior only","Prior + advisers","65% prior benchmark"),
+                                  fill=c("grey70","#16858b",NA),lty=c(NA,NA,2),bty="n",cex=.8)
+barplot(mm[3:4,,drop=FALSE],beside=TRUE,col=c("grey70","#16858b"),ylim=c(0,60),
+        ylab="Percentage of all trials",main="Prior-evidence conflict and override")
+legend("topright",c("Conflict","Override"),fill=c("grey70","#16858b"),bty="n",cex=.8)
+dev.off()
+start_png("05_posterior_distribution.png",width=600*n,height=650)
+par(mfrow=c(1,n),mar=c(4.5,4,3,1))
+ymax <- max(unlist(histograms))*1.1
+for(i in seq_along(samples)) {
+  v <- histograms[[i]]
+  plot(0,0,type="n",xlim=c(0,100),ylim=c(0,ymax),xlab="Posterior P(A) (%)",ylab="Probability mass (%)",main=names(samples)[i])
+  rect(seq(0,95,5),0,seq(5,100,5),v,col=colours[i],border="white"); abline(v=50,lty=2)
+}
+dev.off()
+# 7. REPORT REPETITION -- not optimised, review before finalisation
+cat("\nMost repeated occupations:\n"); print(head(sort(table(c(s$occupation_A,s$occupation_B)),decreasing=TRUE),15))
+cat("\nMost repeated adjectives:\n"); print(head(sort(table(s$adjective),decreasing=TRUE),15))
+cat("\nPrior counts:\n"); print(table(s$probability_range))
+cat("\nGrid counts (nonempty eligible cells):\n"); print(setNames(counts,active))
+cat("\nOutputs saved in:",normalizePath(out),"\n")
+
+
+
