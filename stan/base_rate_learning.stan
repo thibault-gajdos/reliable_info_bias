@@ -20,8 +20,10 @@
 // (no forgetting); beta0_on = 0 sets beta0 = 0; kappa_on = 0 sets kappa = 1
 // (Bayes' rule for the feedback); v0_on = 0 sets V0 = 1/2 (uniform f_1).
 // Subject parameters: alpha = exp(.), beta, lambda = Phi(.), alpha0 = exp(.),
-// beta0, delta = Phi(.), kappa = exp(.), V0 = inv_logit(.). Each is the transformation of mu + sigma * z, with z
-// standard normal. All parameters are common to the groups.
+// beta0, delta = inv_logit(.), kappa = exp(.), V0 = inv_logit(.). Each is the transformation of mu + sigma * z,
+// with z standard normal. All parameters are common to the groups.
+// Prior of delta: mu ~ N(3, 2) on the logit scale. The memory horizon 1 / (1 - delta) then has a prior median
+// of about 21 trials and a 95% prior interval of about 1.4 to 1000 trials.
 
 functions {
   // Subject parameters: alpha, beta, lambda, alpha0, beta0, delta, kappa, V0
@@ -37,7 +39,7 @@ functions {
     p[3] = Phi_approx(mu_pr[3] + sigma_pr[3] * raw[n, 3]);
     p[4] = (num_elements(mu_a0) == 0) ? 1.0 : exp(mu_a0[1] + sigma_a0[1] * raw_a0[n]);
     p[5] = (num_elements(mu_b0) == 0) ? 0.0 : mu_b0[1] + sigma_b0[1] * raw_b0[n];
-    p[6] = (num_elements(mu_d) == 0) ? 1.0 : Phi_approx(mu_d[1] + sigma_d[1] * raw_d[n]);
+    p[6] = (num_elements(mu_d) == 0) ? 1.0 : inv_logit(mu_d[1] + sigma_d[1] * raw_d[n]);
     p[7] = (num_elements(mu_k) == 0) ? 1.0 : exp(mu_k[1] + sigma_k[1] * raw_k[n]);
     p[8] = (num_elements(mu_v) == 0) ? 0.5 : inv_logit(mu_v[1] + sigma_v[1] * raw_v[n]);
     return p;
@@ -131,7 +133,7 @@ parameters {
   vector[B0] mu_b0;                        // beta0
   array[B0] real<lower=0> sigma_b0;
   vector[B0 * N] raw_b0;
-  vector[DL] mu_d;                         // probit delta
+  vector[DL] mu_d;                         // logit delta
   array[DL] real<lower=0> sigma_d;
   vector[DL * N] raw_d;
   vector[KP] mu_k;                         // log kappa
@@ -152,7 +154,7 @@ model {
   mu_b0 ~ std_normal();
   sigma_b0 ~ normal(0, 1);
   raw_b0 ~ std_normal();
-  mu_d ~ std_normal();
+  mu_d ~ normal(3, 2);
   sigma_d ~ normal(0, 1);
   raw_d ~ std_normal();
   mu_k ~ normal(0, 2);
@@ -178,7 +180,7 @@ generated quantities {
   real mu_lambda = Phi_approx(mu_pr[3]);
   real mu_alpha0 = (A0 == 1) ? exp(mu_a0[1]) : 1.0;
   real mu_beta0 = (B0 == 1) ? mu_b0[1] : 0.0;
-  real mu_delta = (DL == 1) ? Phi_approx(mu_d[1]) : 1.0;
+  real mu_delta = (DL == 1) ? inv_logit(mu_d[1]) : 1.0;
   real mu_kappa = (KP == 1) ? exp(mu_k[1]) : 1.0;
   real mu_V0 = (V0 == 1) ? inv_logit(mu_v[1]) : 0.5;
   // Subject parameters: alpha, beta, lambda, alpha0, beta0, delta, kappa, V0

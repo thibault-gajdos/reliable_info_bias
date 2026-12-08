@@ -22,6 +22,7 @@
 ##   ideal_learner           no channel
 ##   learning_no_decay       distortion only
 ##   learning_only           learning only
+##   learning_only_no_decay  learning only, with delta = 1 (kappa alone)
 ##   instruction_only        instruction only (exp13 only)
 ##   distortion_instruction  distortion + instruction (exp13 only)
 ##   distortion_learning     distortion + learning
@@ -68,6 +69,8 @@ models <- list(
                               v0_on = as.integer(experiment == "exp13")),
   learning_only        = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 0, beta0_on = 0,
                               kappa_on = 1, v0_on = 0),
+  learning_only_no_decay = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0,
+                                kappa_on = 1, v0_on = 0),
   instruction_only     = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0,
                               kappa_on = 0, v0_on = 1),
   distortion_instruction = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1, beta0_on = 1,

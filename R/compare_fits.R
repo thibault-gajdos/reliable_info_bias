@@ -24,7 +24,7 @@ out_dir <- "results/comparison"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 model_order <- c("no_bias", "constant_bias", "ideal_learner", "learning",
                  "learning_instruction", "learning_no_decay", "learning_conservative",
-                 "learning_only", "instruction_only", "distortion_instruction",
+                 "learning_only", "learning_only_no_decay", "instruction_only", "distortion_instruction",
                  "distortion_learning", "instruction_learning", "learning_full")
 
 ##################################################

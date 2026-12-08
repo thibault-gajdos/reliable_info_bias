@@ -39,6 +39,7 @@ Experiments: `exp11` (Unaware and Aware subjects together), `exp12` (Undirected)
 | | `learning_conservative` | as `learning_no_decay`, with each feedback weighted by κ in the belief update |
 | | `learning_full` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c, and the prior mean V₀ of the instructed colour free |
 | | `learning_only` | ℓ(V_B) (α₀ = 1), with δ and κ free |
+| | `learning_only_no_decay` | ℓ(V_B) (α₀ = 1, δ = 1), with κ free |
 | | `instruction_only` | ℓ(V_B) (α₀ = 1, δ = κ = 1), with V₀ free (Experiment 13 only) |
 | | `distortion_instruction` | α₀ · ℓ(V_B) + β₀ · c (δ = κ = 1), with V₀ free (Experiment 13 only) |
 | | `distortion_learning` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c |
@@ -50,6 +51,8 @@ Learning: δ and κ. A channel that is off takes its default: α₀ = 1 and β�
 In Experiments 11 and 12, `distortion_learning` is the same model as `learning_full`.
 In `instruction_only` and `distortion_instruction`, the effect of V₀ vanishes after a few trials: a prior of strength 2 is outweighed by a few feedbacks of full weight (κ = 1).
 These two models are then expected to predict as `ideal_learner` and `learning_no_decay`, with V₀ not informed.
+
+Where δ is free, δ = inv_logit(μ + σz), with the prior μ ~ N(3, 2): the memory horizon 1/(1 − δ) has a prior median of about 21 trials and a 95% prior interval of about 1.4 to 1000 trials.
 
 In all models, the samples enter as Σ σₛ · e^(λ(s − n)) · (α · ℓ(πₛ) + β).
 V_B is the belief about the frequency of Blue, learned from the feedback with forgetting δ and, in the models where κ is free, a weight κ on each feedback.
