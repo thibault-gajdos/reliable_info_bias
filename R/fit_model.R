@@ -13,6 +13,9 @@
 ##                         otherwise, with delta = 1
 ##   learning_conservative as learning_no_decay, with each feedback weighted by
 ##                         kappa in the belief update (conservatism)
+##   learning_full         alpha0, delta and kappa free; in exp13, beta0 and the
+##                         prior mean V0 of the instructed colour (prior of
+##                         strength 2) also free
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
 ## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
 ##   subj_info, model_info) and results/loo/<experiment>/<model>.rdata.
@@ -33,21 +36,25 @@ adapt_delta <- if (length(args) >= 3) as.numeric(args[3]) else 0.9
 ## MODELS
 ##################################################
 
-## Stan file and flags of each model. In learning_no_decay and
-## learning_conservative, beta0 is estimated in exp13 only.
+## Stan file and flags of each model. In learning_no_decay,
+## learning_conservative and learning_full, beta0 is estimated in exp13 only.
+## In learning_full, V0 is estimated in exp13 only (V0 = 1/2 without instruction).
 models <- list(
   no_bias              = list(stan = "constant_bias", bias_on = 0),
   constant_bias        = list(stan = "constant_bias", bias_on = 1),
   ideal_learner        = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0,
-                              kappa_on = 0),
+                              kappa_on = 0, v0_on = 0),
   learning             = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0, beta0_on = 0,
-                              kappa_on = 0),
+                              kappa_on = 0, v0_on = 0),
   learning_instruction = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0, beta0_on = 1,
-                              kappa_on = 0),
+                              kappa_on = 0, v0_on = 0),
   learning_no_decay    = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1,
-                              beta0_on = as.integer(experiment == "exp13"), kappa_on = 0),
+                              beta0_on = as.integer(experiment == "exp13"), kappa_on = 0, v0_on = 0),
   learning_conservative = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1,
-                               beta0_on = as.integer(experiment == "exp13"), kappa_on = 1)
+                               beta0_on = as.integer(experiment == "exp13"), kappa_on = 1, v0_on = 0),
+  learning_full        = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0,
+                              beta0_on = as.integer(experiment == "exp13"), kappa_on = 1,
+                              v0_on = as.integer(experiment == "exp13"))
 )
 stopifnot(experiment %in% c("exp11", "exp12", "exp13"), model %in% names(models))
 model_info <- models[[model]]

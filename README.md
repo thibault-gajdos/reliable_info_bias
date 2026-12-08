@@ -37,9 +37,11 @@ Experiments: `exp11` (Unaware and Aware subjects together), `exp12` (Undirected)
 | | `learning_instruction` | α₀ · ℓ(V_B) + β₀ · c (Experiment 13 only) |
 | | `learning_no_decay` | as `learning_instruction` in Experiment 13 and as `learning` otherwise, with δ = 1 |
 | | `learning_conservative` | as `learning_no_decay`, with each feedback weighted by κ in the belief update |
+| | `learning_full` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c, and the prior mean V₀ of the instructed colour free |
 
 In all models, the samples enter as Σ σₛ · e^(λ(s − n)) · (α · ℓ(πₛ) + β).
-V_B is the belief about the frequency of Blue, learned from the feedback with forgetting δ and, in `learning_conservative`, a weight κ on each feedback.
+V_B is the belief about the frequency of Blue, learned from the feedback with forgetting δ and, in `learning_conservative` and `learning_full`, a weight κ on each feedback.
+The initial belief is uniform, except in `learning_full` in Experiment 13: a Beta density of strength 2 whose mean for the instructed colour is V₀.
 c = ±1 is the instructed colour (0 without instruction); o = ±1 is the reference colour.
 
 ## Data (`data/`)
