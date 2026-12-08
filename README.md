@@ -38,10 +38,22 @@ Experiments: `exp11` (Unaware and Aware subjects together), `exp12` (Undirected)
 | | `learning_no_decay` | as `learning_instruction` in Experiment 13 and as `learning` otherwise, with δ = 1 |
 | | `learning_conservative` | as `learning_no_decay`, with each feedback weighted by κ in the belief update |
 | | `learning_full` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c, and the prior mean V₀ of the instructed colour free |
+| | `learning_only` | ℓ(V_B) (α₀ = 1), with δ and κ free |
+| | `instruction_only` | ℓ(V_B) (α₀ = 1, δ = κ = 1), with V₀ free (Experiment 13 only) |
+| | `distortion_instruction` | α₀ · ℓ(V_B) + β₀ · c (δ = κ = 1), with V₀ free (Experiment 13 only) |
+| | `distortion_learning` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c |
+| | `instruction_learning` | ℓ(V_B) (α₀ = 1), with δ, κ and V₀ free (Experiment 13 only) |
+
+Models by channel. Distortion: α₀ (and β₀ in Experiment 13). Instruction: V₀ (Experiment 13 only).
+Learning: δ and κ. A channel that is off takes its default: α₀ = 1 and β₀ = 0; V₀ = 1/2; δ = κ = 1.
+`ideal_learner`: no channel; `learning_no_decay`: distortion only; `learning_full`: all three.
+In Experiments 11 and 12, `distortion_learning` is the same model as `learning_full`.
+In `instruction_only` and `distortion_instruction`, the effect of V₀ vanishes after a few trials: a prior of strength 2 is outweighed by a few feedbacks of full weight (κ = 1).
+These two models are then expected to predict as `ideal_learner` and `learning_no_decay`, with V₀ not informed.
 
 In all models, the samples enter as Σ σₛ · e^(λ(s − n)) · (α · ℓ(πₛ) + β).
-V_B is the belief about the frequency of Blue, learned from the feedback with forgetting δ and, in `learning_conservative` and `learning_full`, a weight κ on each feedback.
-The initial belief is uniform, except in `learning_full` in Experiment 13: a Beta density of strength 2 whose mean for the instructed colour is V₀.
+V_B is the belief about the frequency of Blue, learned from the feedback with forgetting δ and, in the models where κ is free, a weight κ on each feedback.
+The initial belief is uniform, except in the models where V₀ is free (Experiment 13): a Beta density of strength 2 whose mean for the instructed colour is V₀.
 c = ±1 is the instructed colour (0 without instruction); o = ±1 is the reference colour.
 
 ## Data (`data/`)

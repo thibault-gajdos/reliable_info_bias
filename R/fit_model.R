@@ -16,6 +16,17 @@
 ##   learning_full         alpha0, delta and kappa free; in exp13, beta0 and the
 ##                         prior mean V0 of the instructed colour (prior of
 ##                         strength 2) also free
+## Models by channel: distortion (alpha0, and beta0 in exp13), instruction (V0,
+## exp13 only), learning (delta and kappa). A channel that is off takes its
+## default: alpha0 = 1 and beta0 = 0; V0 = 1/2; delta = kappa = 1.
+##   ideal_learner           no channel
+##   learning_no_decay       distortion only
+##   learning_only           learning only
+##   instruction_only        instruction only (exp13 only)
+##   distortion_instruction  distortion + instruction (exp13 only)
+##   distortion_learning     distortion + learning
+##   instruction_learning    instruction + learning (exp13 only)
+##   learning_full           all three channels
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
 ## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
 ##   subj_info, model_info) and results/loo/<experiment>/<model>.rdata.
@@ -54,12 +65,23 @@ models <- list(
                                beta0_on = as.integer(experiment == "exp13"), kappa_on = 1, v0_on = 0),
   learning_full        = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0,
                               beta0_on = as.integer(experiment == "exp13"), kappa_on = 1,
-                              v0_on = as.integer(experiment == "exp13"))
+                              v0_on = as.integer(experiment == "exp13")),
+  learning_only        = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 0, beta0_on = 0,
+                              kappa_on = 1, v0_on = 0),
+  instruction_only     = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0,
+                              kappa_on = 0, v0_on = 1),
+  distortion_instruction = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1, beta0_on = 1,
+                                kappa_on = 0, v0_on = 1),
+  distortion_learning  = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0,
+                              beta0_on = as.integer(experiment == "exp13"), kappa_on = 1, v0_on = 0),
+  instruction_learning = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 0, beta0_on = 0,
+                              kappa_on = 1, v0_on = 1)
 )
 stopifnot(experiment %in% c("exp11", "exp12", "exp13"), model %in% names(models))
 model_info <- models[[model]]
-if (model == "learning_instruction" && experiment != "exp13") {
-  stop("learning_instruction needs an instruction: exp13 only.")
+exp13_only <- c("learning_instruction", "instruction_only", "distortion_instruction", "instruction_learning")
+if (model %in% exp13_only && experiment != "exp13") {
+  stop(model, " needs an instruction: exp13 only.")
 }
 
 ##################################################
