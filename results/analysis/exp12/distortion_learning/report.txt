@@ -4,7 +4,7 @@ Experiment: exp12  Model: distortion_learning  N = 26
   group label          n
   <chr> <chr>      <int>
 1 Exp12 Undirected    26
-Estimated subject parameters: alpha, beta, lambda, alpha0, delta, kappa 
+Estimated subject parameters: alpha, beta, lambda, alpha0, kappa 
 
 == 1. Sampler diagnostics
 $num_divergent
@@ -14,55 +14,42 @@ $num_max_treedepth
 [1] 0 0 0 0
 
 $ebfmi
-[1] 0.7738877 0.7963174 0.7443568 0.6986104
+[1] 0.7247484 0.7871866 0.7591422 0.7468724
 
 Total divergences: 0 of 4000 
-Mean step size by chain: 0.0502 0.0375 0.0449 0.0496 
-Mean leapfrog steps by chain: 75.7 126.9 113.3 79.6 
+Mean step size by chain: 0.066 0.0621 0.0698 0.0618 
+Mean leapfrog steps by chain: 63.3 64.1 63.4 63.3 
 
 == 2. Convergence (population parameters and estimated subject parameters)
-max Rhat: 1.0245  min ESS bulk: 297  min ESS tail: 738 
-Parameters with Rhat > 1.01 or ESS < 400: 8 
-# A tibble: 8 × 4
-  variable      rhat ess_bulk ess_tail
-  <chr>        <dbl>    <dbl>    <dbl>
-1 mu_pr[1]      1.02     407.     984.
-2 sigma_a0[1]   1.01     297.     738.
-3 mu_d[1]       1.01     319.     983.
-4 params[2,6]   1.01     346.    1803.
-5 params[9,6]   1.01     315.    1994.
-6 params[20,6]  1.01     388.    1584.
-7 params[21,6]  1.01     339.    1549.
-8 params[26,6]  1.01     337.    1709.
+max Rhat: 1.0089  min ESS bulk: 613  min ESS tail: 426 
+Parameters with Rhat > 1.01 or ESS < 400: 0 
 
 == 3. Population medians and standard deviations
-# A tibble: 12 × 4
+# A tibble: 10 × 4
    variable     median    q2.5  q97.5
    <chr>         <dbl>   <dbl>  <dbl>
- 1 mu_alpha    2.01    1.25    3.09  
- 2 mu_beta     0.547   0.299   0.802 
- 3 mu_lambda   0.0836  0.0507  0.122 
- 4 mu_alpha0   2.96    0.978   9.71  
- 5 mu_delta    0.996   0.964   1.000 
- 6 mu_kappa    0.00634 0.00163 0.0251
- 7 sigma_pr[1] 1.05    0.745   1.51  
- 8 sigma_pr[2] 0.633   0.472   0.881 
- 9 sigma_pr[3] 0.461   0.281   0.761 
-10 sigma_a0[1] 0.576   0.0590  1.21  
-11 sigma_d[1]  1.16    0.0523  2.69  
-12 sigma_k[1]  0.347   0.0158  1.19  
+ 1 mu_alpha    2.04    1.27    3.07  
+ 2 mu_beta     0.545   0.282   0.807 
+ 3 mu_lambda   0.0831  0.0511  0.121 
+ 4 mu_alpha0   1.97    0.837   6.45  
+ 5 mu_kappa    0.00595 0.00133 0.0239
+ 6 sigma_pr[1] 1.04    0.748   1.52  
+ 7 sigma_pr[2] 0.637   0.478   0.886 
+ 8 sigma_pr[3] 0.469   0.277   0.753 
+ 9 sigma_a0[1] 0.785   0.303   1.35  
+10 sigma_k[1]  0.404   0.0156  1.33  
 sigma_pr follows alpha (log scale), beta, lambda (probit scale)
 
 == 6a. Choices of the reference colour by block of 40 trials
 # A tibble: 6 × 7
   label      block observed pred_median pred_q2.5 pred_q97.5   ppp
   <chr>      <dbl>    <dbl>       <dbl>     <dbl>      <dbl> <dbl>
-1 Undirected     1    0.524       0.543     0.522      0.563 0.965
-2 Undirected     2    0.570       0.564     0.543      0.586 0.301
-3 Undirected     3    0.583       0.592     0.571      0.613 0.828
-4 Undirected     4    0.588       0.586     0.565      0.607 0.420
-5 Undirected     5    0.607       0.602     0.578      0.625 0.354
-6 Undirected     6    0.617       0.613     0.590      0.636 0.372
+1 Undirected     1    0.524       0.540     0.520      0.562 0.942
+2 Undirected     2    0.570       0.561     0.539      0.582 0.197
+3 Undirected     3    0.583       0.590     0.569      0.612 0.775
+4 Undirected     4    0.588       0.586     0.563      0.608 0.410
+5 Undirected     5    0.607       0.603     0.581      0.625 0.398
+6 Undirected     6    0.617       0.617     0.593      0.639 0.503
 
 == 6b. Accuracy: subjects outside the 95% predictive interval: 2 of 26 
 
@@ -70,11 +57,11 @@ sigma_pr follows alpha (log scale), beta, lambda (probit scale)
 # A tibble: 5 × 8
   label      E_bin      observed pred_median pred_q2.5 pred_q97.5    ppp
   <chr>      <chr>         <dbl>       <dbl>     <dbl>      <dbl>  <dbl>
-1 Undirected E <= -1      0.0966      0.0825    0.0651      0.102 0.0842
-2 Undirected -1 < E < 0   0.290       0.314     0.292       0.338 0.984 
-3 Undirected E = 0        0.621       0.605     0.564       0.65  0.272 
-4 Undirected 0 < E < 1    0.804       0.795     0.776       0.813 0.188 
-5 Undirected E >= 1       0.950       0.955     0.942       0.966 0.813 
+1 Undirected E <= -1      0.0966      0.0825    0.0662      0.102 0.0755
+2 Undirected -1 < E < 0   0.290       0.314     0.290       0.338 0.976 
+3 Undirected E = 0        0.621       0.607     0.562       0.652 0.270 
+4 Undirected 0 < E < 1    0.804       0.794     0.775       0.813 0.159 
+5 Undirected E >= 1       0.950       0.954     0.942       0.965 0.810 
   n_trials
      <int>
 1      921
@@ -87,19 +74,19 @@ sigma_pr follows alpha (log scale), beta, lambda (probit scale)
 # A tibble: 1 × 5
   quantity               median  q2.5 q97.5 `P(> 0)`
   <chr>                   <dbl> <dbl> <dbl>    <dbl>
-1 K (Undirected, n = 26)  0.394 0.321 0.472        1
+1 K (Undirected, n = 26)  0.389 0.316 0.463        1
 
 == 8. LOO
 
 Computed from 4000 by 6240 log-likelihood matrix.
 
          Estimate   SE
-elpd_loo  -2097.8 42.7
-p_loo        83.8  3.0
-looic      4195.6 85.4
+elpd_loo  -2096.5 42.6
+p_loo        82.2  3.0
+looic      4192.9 85.2
 ------
-MCSE of elpd_loo is 0.2.
-MCSE and ESS estimates assume MCMC draws (r_eff in [0.3, 1.8]).
+MCSE of elpd_loo is 0.1.
+MCSE and ESS estimates assume MCMC draws (r_eff in [0.7, 2.4]).
 
 All Pareto k estimates are good (k < 0.7).
 See help('pareto-k-diagnostic') for details.

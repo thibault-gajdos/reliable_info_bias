@@ -3,35 +3,25 @@
 ##   Rscript R/fit_model.R <experiment> <model> [adapt_delta]
 ## <experiment>: exp11 (Unaware and Aware subjects together), exp12, exp13
 ##   (True and Deceptive subjects together).
-## <model>:
-##   no_bias               samples only
-##   constant_bias         samples + constant bias K towards the reference colour
-##   ideal_learner         samples + logit(V_B), with alpha0 = 1 and delta = 1
-##   learning              samples + alpha0 * logit(V_B)
-##   learning_instruction  samples + alpha0 * logit(V_B) + beta0 * c (exp13 only)
-##   learning_no_decay     as learning_instruction in exp13 and as learning
-##                         otherwise, with delta = 1
-##   learning_conservative as learning_no_decay, with each feedback weighted by
-##                         kappa in the belief update (conservatism)
-##   learning_full         alpha0, delta and kappa free; in exp13, beta0 and the
-##                         prior mean V0 of the instructed colour (prior of
-##                         strength 2) also free
-## Models by channel: distortion (alpha0, and beta0 in exp13), instruction (V0,
-## exp13 only), learning (delta and kappa). A channel that is off takes its
-## default: alpha0 = 1 and beta0 = 0; V0 = 1/2; delta = kappa = 1.
-##   ideal_learner           no channel
-##   learning_no_decay       distortion only
-##   learning_only           learning only
-##   learning_only_no_decay  learning only, with delta = 1 (kappa alone)
-##   instruction_only        instruction only (exp13 only)
-##   distortion_instruction  distortion + instruction (exp13 only)
-##   distortion_learning     distortion + learning
-##   instruction_learning    instruction + learning (exp13 only)
-##   learning_full           all three channels
-## Same, with delta = 1 (kappa alone in the learning channel):
-##   instruction_learning_no_decay  instruction + learning (exp13 only)
-##   learning_full_no_decay         all three channels (exp13 only; in exp11 and
-##                                  exp12 it is learning_conservative)
+## <model>: the name lists the channels that are on, in a fixed order.
+##   Distortion: alpha0, and beta0 in exp13. Instruction: V0 (exp13 only).
+##   Learning: kappa. Forgetting: delta.
+##   A channel that is off takes its default: alpha0 = 1 and beta0 = 0; V0 = 1/2;
+##   kappa = 1; delta = 1.
+##   no_bias                           samples only
+##   constant_bias                     samples + constant bias K towards the
+##                                     reference colour
+##   ideal_learner                     samples + logit(V_B), no channel
+##   distortion                        distortion
+##   learning                          learning
+##   distortion_learning               distortion + learning
+##   instruction                       instruction (exp13 only)
+##   distortion_instruction            distortion + instruction (exp13 only)
+##   instruction_learning              instruction + learning (exp13 only)
+##   distortion_instruction_learning   all three channels (exp13 only)
+## Controls, with forgetting added to the best models:
+##   distortion_learning_forgetting
+##   distortion_instruction_learning_forgetting  (exp13 only)
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
 ## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
 ##   subj_info, model_info) and results/loo/<experiment>/<model>.rdata.
@@ -52,46 +42,32 @@ adapt_delta <- if (length(args) >= 3) as.numeric(args[3]) else 0.9
 ## MODELS
 ##################################################
 
-## Stan file and flags of each model. In learning_no_decay,
-## learning_conservative and learning_full, beta0 is estimated in exp13 only.
-## In learning_full, V0 is estimated in exp13 only (V0 = 1/2 without instruction).
+## Stan file and flags of each model. beta0 (distortion) is estimated in exp13
+## only.
+b13 <- as.integer(experiment == "exp13")
+learn <- function(a0, d, b0, k, v) {
+  list(stan = "base_rate_learning", alpha0_fixed = a0, delta_fixed = d, beta0_on = b0,
+       kappa_on = k, v0_on = v)
+}
 models <- list(
-  no_bias              = list(stan = "constant_bias", bias_on = 0),
-  constant_bias        = list(stan = "constant_bias", bias_on = 1),
-  ideal_learner        = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0,
-                              kappa_on = 0, v0_on = 0),
-  learning             = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0, beta0_on = 0,
-                              kappa_on = 0, v0_on = 0),
-  learning_instruction = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0, beta0_on = 1,
-                              kappa_on = 0, v0_on = 0),
-  learning_no_decay    = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1,
-                              beta0_on = as.integer(experiment == "exp13"), kappa_on = 0, v0_on = 0),
-  learning_conservative = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1,
-                               beta0_on = as.integer(experiment == "exp13"), kappa_on = 1, v0_on = 0),
-  learning_full        = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0,
-                              beta0_on = as.integer(experiment == "exp13"), kappa_on = 1,
-                              v0_on = as.integer(experiment == "exp13")),
-  learning_only        = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 0, beta0_on = 0,
-                              kappa_on = 1, v0_on = 0),
-  learning_only_no_decay = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0,
-                                kappa_on = 1, v0_on = 0),
-  instruction_only     = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1, beta0_on = 0,
-                              kappa_on = 0, v0_on = 1),
-  distortion_instruction = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1, beta0_on = 1,
-                                kappa_on = 0, v0_on = 1),
-  distortion_learning  = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0,
-                              beta0_on = as.integer(experiment == "exp13"), kappa_on = 1, v0_on = 0),
-  instruction_learning = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 0, beta0_on = 0,
-                              kappa_on = 1, v0_on = 1),
-  instruction_learning_no_decay = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1,
-                                       beta0_on = 0, kappa_on = 1, v0_on = 1),
-  learning_full_no_decay = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1,
-                                beta0_on = 1, kappa_on = 1, v0_on = 1)
+  no_bias                         = list(stan = "constant_bias", bias_on = 0),
+  constant_bias                   = list(stan = "constant_bias", bias_on = 1),
+  #                                      alpha0_fixed, delta_fixed, beta0_on, kappa_on, v0_on
+  ideal_learner                   = learn(1, 1, 0,   0, 0),
+  distortion                      = learn(0, 1, b13, 0, 0),
+  learning                        = learn(1, 1, 0,   1, 0),
+  distortion_learning             = learn(0, 1, b13, 1, 0),
+  instruction                     = learn(1, 1, 0,   0, 1),
+  distortion_instruction          = learn(0, 1, 1,   0, 1),
+  instruction_learning            = learn(1, 1, 0,   1, 1),
+  distortion_instruction_learning = learn(0, 1, 1,   1, 1),
+  distortion_learning_forgetting  = learn(0, 0, b13, 1, 0),
+  distortion_instruction_learning_forgetting = learn(0, 0, 1, 1, 1)
 )
 stopifnot(experiment %in% c("exp11", "exp12", "exp13"), model %in% names(models))
 model_info <- models[[model]]
-exp13_only <- c("learning_instruction", "instruction_only", "distortion_instruction", "instruction_learning",
-                "instruction_learning_no_decay", "learning_full_no_decay")
+exp13_only <- c("instruction", "distortion_instruction", "instruction_learning",
+                "distortion_instruction_learning", "distortion_instruction_learning_forgetting")
 if (model %in% exp13_only && experiment != "exp13") {
   stop(model, " needs an instruction: exp13 only.")
 }

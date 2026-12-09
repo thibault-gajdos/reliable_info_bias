@@ -28,36 +28,39 @@ Experiments: `exp11` (Unaware and Aware subjects together), `exp12` (Undirected)
 
 ## Models (`stan/`)
 
-| File | Models | Base-rate term |
-|---|---|---|
-| `constant_bias.stan` | `no_bias` | none |
-| | `constant_bias` | o · K, one mean of K per group |
-| `base_rate_learning.stan` | `ideal_learner` | ℓ(V_B), with α₀ = 1 and δ = 1 |
-| | `learning` | α₀ · ℓ(V_B) |
-| | `learning_instruction` | α₀ · ℓ(V_B) + β₀ · c (Experiment 13 only) |
-| | `learning_no_decay` | as `learning_instruction` in Experiment 13 and as `learning` otherwise, with δ = 1 |
-| | `learning_conservative` | as `learning_no_decay`, with each feedback weighted by κ in the belief update |
-| | `learning_full` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c, and the prior mean V₀ of the instructed colour free |
-| | `learning_only` | ℓ(V_B) (α₀ = 1), with δ and κ free |
-| | `learning_only_no_decay` | ℓ(V_B) (α₀ = 1, δ = 1), with κ free |
-| | `instruction_learning_no_decay` | ℓ(V_B) (α₀ = 1, δ = 1), with κ and V₀ free (Experiment 13 only) |
-| | `learning_full_no_decay` | α₀ · ℓ(V_B) + β₀ · c (δ = 1), with κ and V₀ free (Experiment 13 only) |
-| | `instruction_only` | ℓ(V_B) (α₀ = 1, δ = κ = 1), with V₀ free (Experiment 13 only) |
-| | `distortion_instruction` | α₀ · ℓ(V_B) + β₀ · c (δ = κ = 1), with V₀ free (Experiment 13 only) |
-| | `distortion_learning` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c |
-| | `instruction_learning` | ℓ(V_B) (α₀ = 1), with δ, κ and V₀ free (Experiment 13 only) |
+The models of `base_rate_learning.stan` combine four channels. A model's name lists the channels that are on.
 
-Models by channel. Distortion: α₀ (and β₀ in Experiment 13). Instruction: V₀ (Experiment 13 only).
-Learning: δ and κ. A channel that is off takes its default: α₀ = 1 and β₀ = 0; V₀ = 1/2; δ = κ = 1.
-`ideal_learner`: no channel; `learning_no_decay`: distortion only; `learning_full`: all three.
-In Experiments 11 and 12, `distortion_learning` is the same model as `learning_full`.
-In `instruction_only` and `distortion_instruction`, the effect of V₀ vanishes after a few trials: a prior of strength 2 is outweighed by a few feedbacks of full weight (κ = 1).
-These two models are then expected to predict as `ideal_learner` and `learning_no_decay`, with V₀ not informed.
+| Channel | Parameters | Default when off |
+|---|---|---|
+| distortion | α₀, and β₀ in Experiment 13 | α₀ = 1, β₀ = 0 |
+| instruction | V₀ (Experiment 13 only) | V₀ = 1/2 |
+| learning | κ | κ = 1 |
+| forgetting | δ | δ = 1 |
+
+| File | Models | Experiments |
+|---|---|---|
+| `constant_bias.stan` | `no_bias`: no base-rate term | all |
+| | `constant_bias`: o · K, one mean of K per group | all |
+| `base_rate_learning.stan` | `ideal_learner`: ℓ(V_B), no channel | all |
+| | `distortion` | all |
+| | `learning` | all |
+| | `distortion_learning` | all |
+| | `instruction` | 13 |
+| | `distortion_instruction` | 13 |
+| | `instruction_learning` | 13 |
+| | `distortion_instruction_learning` | 13 |
+| | `distortion_learning_forgetting` (control) | all |
+| | `distortion_instruction_learning_forgetting` (control) | 13 |
+
+The base-rate term of `base_rate_learning.stan` is α₀ · ℓ(V_B) + β₀ · c.
+The two controls add forgetting to the best models.
+In `instruction` and `distortion_instruction`, the effect of V₀ vanishes after a few trials: a prior of strength 2 is outweighed by a few feedbacks of full weight (κ = 1).
+These two models are then expected to predict as `ideal_learner` and `distortion`, with V₀ not informed.
 
 Where δ is free, δ = inv_logit(μ + σz), with the prior μ ~ N(3, 2): the memory horizon 1/(1 − δ) has a prior median of about 21 trials and a 95% prior interval of about 1.4 to 1000 trials.
 
 In all models, the samples enter as Σ σₛ · e^(λ(s − n)) · (α · ℓ(πₛ) + β).
-V_B is the belief about the frequency of Blue, learned from the feedback with forgetting δ and, in the models where κ is free, a weight κ on each feedback.
+V_B is the belief about the frequency of Blue, learned from the feedback, with a weight κ on each feedback and forgetting δ.
 The initial belief is uniform, except in the models where V₀ is free (Experiment 13): a Beta density of strength 2 whose mean for the instructed colour is V₀.
 c = ±1 is the instructed colour (0 without instruction); o = ±1 is the reference colour.
 

@@ -22,11 +22,11 @@ args <- commandArgs(trailingOnly = TRUE)
 experiments <- if (length(args) >= 1) args else c("exp11", "exp12", "exp13")
 out_dir <- "results/comparison"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-model_order <- c("no_bias", "constant_bias", "ideal_learner", "learning",
-                 "learning_instruction", "learning_no_decay", "learning_conservative",
-                 "learning_only", "learning_only_no_decay", "instruction_only", "distortion_instruction",
-                 "distortion_learning", "instruction_learning", "learning_full",
-                 "instruction_learning_no_decay", "learning_full_no_decay")
+model_order <- c("no_bias", "constant_bias", "ideal_learner",
+                 "distortion", "learning", "distortion_learning",
+                 "instruction", "distortion_instruction", "instruction_learning",
+                 "distortion_instruction_learning",
+                 "distortion_learning_forgetting", "distortion_instruction_learning_forgetting")
 
 ##################################################
 ## 1. LOO WITHIN EACH EXPERIMENT
