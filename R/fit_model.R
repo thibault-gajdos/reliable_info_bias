@@ -1,6 +1,6 @@
 ## Fit one model to one experiment.
 ## Run from the project root:
-##   Rscript R/fit_model.R <experiment> <model> [adapt_delta]
+##   Rscript R/fit_model.R <experiment> <model> [adapt_delta] [iter_sampling] [iter_warmup]
 ## <experiment>: exp11 (Unaware and Aware subjects together), exp12, exp13
 ##   (True and Deceptive subjects together).
 ## <model>:
@@ -29,6 +29,8 @@
 ##   instruction_learning    instruction + learning (exp13 only)
 ##   learning_full           all three channels
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
+## iter_sampling, iter_warmup: iterations per chain after and during warmup
+##   (defaults 1000 and 2000; 4 chains).
 ## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
 ##   subj_info, model_info) and results/loo/<experiment>/<model>.rdata.
 
@@ -43,6 +45,8 @@ args <- commandArgs(trailingOnly = TRUE)
 experiment  <- if (length(args) >= 1) args[1] else "exp13"
 model       <- if (length(args) >= 2) args[2] else "constant_bias"
 adapt_delta <- if (length(args) >= 3) as.numeric(args[3]) else 0.9
+iter_sampling <- if (length(args) >= 4) as.integer(args[4]) else 1000L
+iter_warmup   <- if (length(args) >= 5) as.integer(args[5]) else 2000L
 
 ##################################################
 ## MODELS
@@ -218,8 +222,8 @@ fit <- stan_model$sample(
   chains = 4,
   parallel_chains = 4,
   threads_per_chain = max(1, floor(n_cores / 4)),
-  iter_warmup = 2000,
-  iter_sampling = 1000,
+  iter_warmup = iter_warmup,
+  iter_sampling = iter_sampling,
   max_treedepth = 12,
   adapt_delta = adapt_delta
 )
@@ -234,6 +238,7 @@ dir.create(fit_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(loo_dir, recursive = TRUE, showWarnings = FALSE)
 model_info$model <- model
 model_info$experiment <- experiment
+model_info$sampler <- list(adapt_delta = adapt_delta, iter_sampling = iter_sampling, iter_warmup = iter_warmup)
 invisible(fit$draws())  # load the draws before saving
 save(fit, subjs, data_list, subj_info, model_info,
      file = file.path(fit_dir, paste0(model, ".rdata")))
