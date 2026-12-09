@@ -1,0 +1,137 @@
+Fit: results/fits/exp13/learning_full_no_decay.rdata 
+Experiment: exp13  Model: learning_full_no_decay  N = 49 
+# A tibble: 2 × 3
+  group     label         n
+  <chr>     <chr>     <int>
+1 Deceptive Deceptive    24
+2 True      True         25
+Estimated subject parameters: alpha, beta, lambda, alpha0, beta0, kappa, V0 
+
+== 1. Sampler diagnostics
+$num_divergent
+[1] 0 0 0 0
+
+$num_max_treedepth
+[1] 0 0 0 0
+
+$ebfmi
+[1] 0.8317214 0.8682466 0.7245016 0.7592416
+
+Total divergences: 0 of 4000 
+Mean step size by chain: 0.0233 0.0189 0.0279 0.029 
+Mean leapfrog steps by chain: 225.8 255 127.1 127.1 
+
+== 2. Convergence (population parameters and estimated subject parameters)
+max Rhat: 1.0131  min ESS bulk: 346  min ESS tail: 375 
+Parameters with Rhat > 1.01 or ESS < 400: 8 
+# A tibble: 8 × 4
+  variable      rhat ess_bulk ess_tail
+  <chr>        <dbl>    <dbl>    <dbl>
+1 mu_a0[1]      1.01     429.     809.
+2 sigma_b0[1]   1.01     346.     375.
+3 params[31,4]  1.01     662.    1234.
+4 params[42,4]  1.01     592.    1399.
+5 params[49,4]  1.01     639.    1095.
+6 params[30,7]  1.01     433.     902.
+7 params[41,7]  1.01     521.    1613.
+8 params[42,7]  1.01     466.    1406.
+
+== 3. Population medians and standard deviations
+# A tibble: 14 × 4
+   variable    median    q2.5  q97.5
+   <chr>        <dbl>   <dbl>  <dbl>
+ 1 mu_alpha    2.49   1.90    3.17  
+ 2 mu_beta     0.516  0.343   0.685 
+ 3 mu_lambda   0.0446 0.0183  0.0794
+ 4 mu_alpha0   0.531  0.194   1.19  
+ 5 mu_beta0    0.453  0.260   0.684 
+ 6 mu_kappa    0.0571 0.00693 2.25  
+ 7 mu_V0       0.494  0.327   0.758 
+ 8 sigma_pr[1] 0.825  0.657   1.07  
+ 9 sigma_pr[2] 0.563  0.453   0.722 
+10 sigma_pr[3] 0.919  0.669   1.32  
+11 sigma_a0[1] 0.352  0.0141  1.09  
+12 sigma_b0[1] 0.464  0.261   0.625 
+13 sigma_k[1]  0.759  0.0351  2.46  
+14 sigma_v[1]  0.626  0.0435  1.82  
+sigma_pr follows alpha (log scale), beta, lambda (probit scale)
+
+== 6a. Choices of the reference colour by block of 40 trials
+# A tibble: 12 × 7
+   label     block observed pred_median pred_q2.5 pred_q97.5   ppp
+   <chr>     <dbl>    <dbl>       <dbl>     <dbl>      <dbl> <dbl>
+ 1 Deceptive     1    0.486       0.477     0.452      0.504 0.265
+ 2 Deceptive     2    0.485       0.5       0.476      0.524 0.882
+ 3 Deceptive     3    0.476       0.468     0.445      0.490 0.245
+ 4 Deceptive     4    0.477       0.471     0.448      0.495 0.333
+ 5 Deceptive     5    0.476       0.488     0.464      0.511 0.833
+ 6 Deceptive     6    0.479       0.477     0.451      0.501 0.442
+ 7 True          1    0.578       0.588     0.563      0.614 0.796
+ 8 True          2    0.599       0.611     0.59       0.632 0.872
+ 9 True          3    0.612       0.61      0.589      0.63  0.446
+10 True          4    0.631       0.62      0.6        0.641 0.164
+11 True          5    0.614       0.61      0.588      0.632 0.367
+12 True          6    0.587       0.581     0.559      0.603 0.304
+
+== 6b. Accuracy: subjects outside the 95% predictive interval: 3 of 49 
+
+== 6c. Choices of the reference colour by bin of sample evidence E
+# A tibble: 15 × 8
+   label                    E_bin      observed pred_median pred_q2.5 pred_q97.5
+   <chr>                    <chr>         <dbl>       <dbl>     <dbl>      <dbl>
+ 1 Deceptive                E <= -1      0.0798      0.0774    0.0627     0.0936
+ 2 Deceptive                -1 < E < 0   0.279       0.293     0.270      0.314 
+ 3 Deceptive                E = 0        0.544       0.544     0.496      0.589 
+ 4 Deceptive                0 < E < 1    0.762       0.745     0.721      0.766 
+ 5 Deceptive                E >= 1       0.924       0.935     0.918      0.952 
+ 6 True                     E <= -1      0.0705      0.0625    0.0477     0.0795
+ 7 True                     -1 < E < 0   0.286       0.316     0.292      0.341 
+ 8 True                     E = 0        0.690       0.636     0.591      0.683 
+ 9 True                     0 < E < 1    0.871       0.859     0.842      0.876 
+10 True                     E >= 1       0.971       0.973     0.963      0.982 
+11 True - Deceptive (logit) E <= -1     -0.135      -0.221    -0.579      0.115 
+12 True - Deceptive (logit) -1 < E < 0   0.0342      0.113    -0.0426     0.271 
+13 True - Deceptive (logit) E = 0        0.625       0.391     0.113      0.667 
+14 True - Deceptive (logit) 0 < E < 1    0.746       0.738     0.562      0.923 
+15 True - Deceptive (logit) E >= 1       1.03        0.915     0.458      1.41  
+      ppp n_trials
+    <dbl>    <int>
+ 1 0.406      1228
+ 2 0.877      1740
+ 3 0.505       375
+ 4 0.0598     1587
+ 5 0.914       830
+ 6 0.203       880
+ 7 0.992      1621
+ 8 0.0135      423
+ 9 0.091      1849
+10 0.652      1227
+11 0.307        NA
+12 0.838        NA
+13 0.0482       NA
+14 0.466        NA
+15 0.314        NA
+
+== 7. Constant bias K towards the reference colour (log-odds), mean over the subjects of each label
+# A tibble: 4 × 5
+  quantity                       median  q2.5 q97.5 `P(> 0)`
+  <chr>                           <dbl> <dbl> <dbl>    <dbl>
+1 K (Deceptive, n = 24)           0.201 0.116 0.285        1
+2 K (True, n = 25)                0.681 0.590 0.773        1
+3 I = (K_True + K_Deceptive) / 2  0.442 0.379 0.505        1
+4 F = (K_True - K_Deceptive) / 2  0.240 0.179 0.302        1
+
+== 8. LOO
+
+Computed from 4000 by 11760 log-likelihood matrix.
+
+         Estimate    SE
+elpd_loo  -3869.4  60.1
+p_loo       177.0   5.0
+looic      7738.8 120.2
+------
+MCSE of elpd_loo is 0.2.
+MCSE and ESS estimates assume MCMC draws (r_eff in [0.3, 2.3]).
+
+All Pareto k estimates are good (k < 0.7).
+See help('pareto-k-diagnostic') for details.

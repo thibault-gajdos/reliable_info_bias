@@ -1,0 +1,135 @@
+Fit: results/fits/exp11/learning_full.rdata 
+Experiment: exp11  Model: learning_full  N = 52 
+# A tibble: 2 × 3
+  group label       n
+  <chr> <chr>   <int>
+1 Exp11 Aware      32
+2 Exp11 Unaware    20
+Estimated subject parameters: alpha, beta, lambda, alpha0, delta, kappa 
+
+== 1. Sampler diagnostics
+$num_divergent
+[1] 1 0 0 2
+
+$num_max_treedepth
+[1] 0 0 0 0
+
+$ebfmi
+[1] 0.7073820 0.7654288 0.7689220 0.7461774
+
+Total divergences: 3 of 4000 
+Mean step size by chain: 0.0261 0.0296 0.0246 0.0328 
+Mean leapfrog steps by chain: 129.9 127 147.2 127 
+
+== 2. Convergence (population parameters and estimated subject parameters)
+max Rhat: 1.0189  min ESS bulk: 169  min ESS tail: 167 
+Parameters with Rhat > 1.01 or ESS < 400: 63 
+# A tibble: 63 × 4
+   variable      rhat ess_bulk ess_tail
+   <chr>        <dbl>    <dbl>    <dbl>
+ 1 mu_pr[1]      1.01     279.     492.
+ 2 mu_pr[2]      1.01     406.     721.
+ 3 mu_a0[1]      1.02     261.     294.
+ 4 sigma_a0[1]   1.02     219.     380.
+ 5 mu_d[1]       1.01     169.     167.
+ 6 sigma_d[1]    1.01     251.     169.
+ 7 params[3,4]   1.01     357.     573.
+ 8 params[6,4]   1.01     305.     371.
+ 9 params[8,4]   1.01     367.     658.
+10 params[12,4]  1.01     483.     705.
+11 params[13,4]  1.01     352.     548.
+12 params[14,4]  1.02     289.     345.
+13 params[15,4]  1.01     387.     506.
+14 params[16,4]  1.01     377.     527.
+15 params[18,4]  1.01     415.     538.
+16 params[19,4]  1.01     411.     626.
+17 params[20,4]  1.01     391.     578.
+18 params[23,4]  1.01     335.     537.
+19 params[26,4]  1.01     354.     378.
+20 params[29,4]  1.02     364.     512.
+21 params[30,4]  1.02     354.     519.
+22 params[33,4]  1.01     391.     702.
+23 params[34,4]  1.01     393.     522.
+24 params[38,4]  1.01     341.     354.
+25 params[45,4]  1.01     325.     323.
+26 params[46,4]  1.01     412.     677.
+27 params[49,4]  1.01     375.     673.
+28 params[50,4]  1.01     404.     632.
+29 params[51,4]  1.01     319.     402.
+30 params[1,6]   1.01     354.    1826.
+# ℹ 33 more rows
+
+== 3. Population medians and standard deviations
+# A tibble: 12 × 4
+   variable     median    q2.5   q97.5
+   <chr>         <dbl>   <dbl>   <dbl>
+ 1 mu_alpha    2.20    1.64     2.87  
+ 2 mu_beta     0.444   0.309    0.597 
+ 3 mu_lambda   0.0613  0.0415   0.0825
+ 4 mu_alpha0   4.87    0.954   16.3   
+ 5 mu_delta    0.902   0.582    0.999 
+ 6 mu_kappa    0.00772 0.00159  0.0290
+ 7 sigma_pr[1] 0.951   0.747    1.23  
+ 8 sigma_pr[2] 0.490   0.397    0.617 
+ 9 sigma_pr[3] 0.457   0.322    0.647 
+10 sigma_a0[1] 0.712   0.0736   1.67  
+11 sigma_d[1]  2.60    0.689    3.89  
+12 sigma_k[1]  0.780   0.0841   1.79  
+sigma_pr follows alpha (log scale), beta, lambda (probit scale)
+
+== 6a. Choices of the reference colour by block of 40 trials
+# A tibble: 12 × 7
+   label   block observed pred_median pred_q2.5 pred_q97.5    ppp
+   <chr>   <dbl>    <dbl>       <dbl>     <dbl>      <dbl>  <dbl>
+ 1 Unaware     1    0.549       0.548     0.526      0.57  0.494 
+ 2 Unaware     2    0.535       0.548     0.526      0.57  0.883 
+ 3 Unaware     3    0.559       0.555     0.532      0.578 0.400 
+ 4 Unaware     4    0.571       0.581     0.559      0.604 0.822 
+ 5 Unaware     5    0.566       0.571     0.549      0.594 0.682 
+ 6 Unaware     6    0.57        0.58      0.558      0.602 0.825 
+ 7 Aware       1    0.568       0.569     0.547      0.589 0.538 
+ 8 Aware       2    0.548       0.578     0.557      0.599 0.996 
+ 9 Aware       3    0.561       0.584     0.564      0.604 0.990 
+10 Aware       4    0.608       0.612     0.591      0.633 0.664 
+11 Aware       5    0.595       0.587     0.566      0.609 0.255 
+12 Aware       6    0.633       0.612     0.590      0.634 0.0357
+
+== 6b. Accuracy: subjects outside the 95% predictive interval: 2 of 52 
+
+== 6c. Choices of the reference colour by bin of sample evidence E
+# A tibble: 10 × 8
+   label   E_bin      observed pred_median pred_q2.5 pred_q97.5    ppp n_trials
+   <chr>   <chr>         <dbl>       <dbl>     <dbl>      <dbl>  <dbl>    <int>
+ 1 Unaware E <= -1      0.0579      0.0386    0.0253     0.0550 0.011       673
+ 2 Unaware -1 < E < 0   0.213       0.249     0.227      0.273  0.999      1280
+ 3 Unaware E = 0        0.501       0.534     0.484      0.582  0.906       337
+ 4 Unaware 0 < E < 1    0.816       0.800     0.780      0.819  0.064      1481
+ 5 Unaware E >= 1       0.963       0.969     0.956      0.979  0.839      1029
+ 6 Aware   E <= -1      0.144       0.122     0.103      0.142  0.0185     1133
+ 7 Aware   -1 < E < 0   0.297       0.339     0.319      0.360  1.000      2024
+ 8 Aware   E = 0        0.566       0.585     0.546      0.626  0.84        537
+ 9 Aware   0 < E < 1    0.810       0.789     0.771      0.807  0.0115     2397
+10 Aware   E >= 1       0.935       0.945     0.933      0.957  0.952      1589
+
+== 7. Constant bias K towards the reference colour (log-odds), mean over the subjects of each label
+# A tibble: 3 × 5
+  quantity                median   q2.5 q97.5 `P(> 0)`
+  <chr>                    <dbl>  <dbl> <dbl>    <dbl>
+1 K (Unaware, n = 20)      0.160 0.0996 0.227        1
+2 K (Aware, n = 32)        0.412 0.354  0.473        1
+3 K (Aware) - K (Unaware)  0.253 0.167  0.332        1
+
+== 8. LOO
+
+Computed from 4000 by 12480 log-likelihood matrix.
+
+         Estimate    SE
+elpd_loo  -4364.4  62.4
+p_loo       177.3   5.1
+looic      8728.9 124.8
+------
+MCSE of elpd_loo is 0.3.
+MCSE and ESS estimates assume MCMC draws (r_eff in [0.1, 2.3]).
+
+All Pareto k estimates are good (k < 0.7).
+See help('pareto-k-diagnostic') for details.
