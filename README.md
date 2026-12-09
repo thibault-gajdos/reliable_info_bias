@@ -28,12 +28,13 @@ Experiments: `exp11` (Unaware and Aware subjects together), `exp12` (Undirected)
 
 ## Models (`stan/`)
 
-The models of `base_rate_learning.stan` combine four channels. A model's name lists the channels that are on.
+The models of `base_rate_learning.stan` combine channels. A model's name lists the channels that are on.
 
 | Channel | Parameters | Default when off |
 |---|---|---|
-| distortion | α₀, and β₀ in Experiment 13 | α₀ = 1, β₀ = 0 |
-| instruction | V₀ (Experiment 13 only) | V₀ = 1/2 |
+| distortion | α₀ | α₀ = 1 |
+| instruction, offset form (Experiment 13 only) | β₀ | β₀ = 0 |
+| instruction, prior form (Experiment 13 only) | V₀ | V₀ = 1/2 |
 | learning | κ | κ = 1 |
 | forgetting | δ | δ = 1 |
 
@@ -42,19 +43,14 @@ The models of `base_rate_learning.stan` combine four channels. A model's name li
 | `constant_bias.stan` | `no_bias`: no base-rate term | all |
 | | `constant_bias`: o · K, one mean of K per group | all |
 | `base_rate_learning.stan` | `ideal_learner`: ℓ(V_B), no channel | all |
-| | `distortion` | all |
-| | `learning` | all |
-| | `distortion_learning` | all |
-| | `instruction` | 13 |
-| | `distortion_instruction` | 13 |
-| | `instruction_learning` | 13 |
-| | `distortion_instruction_learning` | 13 |
+| | `distortion`, `learning`, `distortion_learning` | all |
+| | `offset`, `prior`, `distortion_offset`, `distortion_prior`, `offset_learning`, `prior_learning`, `distortion_offset_learning`, `distortion_prior_learning` | 13 |
 | | `distortion_learning_forgetting` (control) | all |
-| | `distortion_instruction_learning_forgetting` (control) | 13 |
+| | `distortion_offset_learning_forgetting` (control) | 13 |
 
 The base-rate term of `base_rate_learning.stan` is α₀ · ℓ(V_B) + β₀ · c.
-The two controls add forgetting to the best models.
-In `instruction` and `distortion_instruction`, the effect of V₀ vanishes after a few trials: a prior of strength 2 is outweighed by a few feedbacks of full weight (κ = 1).
+The controls add forgetting to the best models.
+In `prior` and `distortion_prior`, the effect of V₀ vanishes after a few trials: a prior of strength 2 is outweighed by a few feedbacks of full weight (κ = 1).
 These two models are then expected to predict as `ideal_learner` and `distortion`, with V₀ not informed.
 
 Where δ is free, δ = inv_logit(μ + σz), with the prior μ ~ N(3, 2): the memory horizon 1/(1 − δ) has a prior median of about 21 trials and a 95% prior interval of about 1.4 to 1000 trials.

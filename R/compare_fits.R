@@ -24,9 +24,10 @@ out_dir <- "results/comparison"
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 model_order <- c("no_bias", "constant_bias", "ideal_learner",
                  "distortion", "learning", "distortion_learning",
-                 "instruction", "distortion_instruction", "instruction_learning",
-                 "distortion_instruction_learning",
-                 "distortion_learning_forgetting", "distortion_instruction_learning_forgetting")
+                 "offset", "prior", "distortion_offset", "distortion_prior",
+                 "offset_learning", "prior_learning",
+                 "distortion_offset_learning", "distortion_prior_learning",
+                 "distortion_learning_forgetting", "distortion_offset_learning_forgetting")
 
 ##################################################
 ## 1. LOO WITHIN EACH EXPERIMENT

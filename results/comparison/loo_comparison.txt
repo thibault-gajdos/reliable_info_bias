@@ -39,46 +39,37 @@ ideal_learner                  -54.4      10.3
 no_bias                        -79.8      12.3  
 
 ===== exp13 
-# A tibble: 12 x 6
-   experiment model                                      elpd_loo    se p_loo
-   <chr>      <chr>                                         <dbl> <dbl> <dbl>
- 1 exp13      no_bias                                      -4110.  59.8  124.
- 2 exp13      constant_bias                                -3874.  60.1  168.
- 3 exp13      ideal_learner                                -4174.  64.4  135.
- 4 exp13      distortion                                   -3872.  60.0  168.
- 5 exp13      learning                                     -3965.  58.7  146.
- 6 exp13      distortion_learning                          -3869.  60.1  172.
- 7 exp13      instruction                                  -4152.  64.1  148.
- 8 exp13      distortion_instruction                       -3873.  60.0  172.
- 9 exp13      instruction_learning                         -3871.  59.9  173.
-10 exp13      distortion_instruction_learning              -3869.  60.1  177.
-11 exp13      distortion_learning_forgetting               -3870.  60.1  173.
-12 exp13      distortion_instruction_learning_forgetting   -3872.  60.1  181.
-   max_pareto_k
-          <dbl>
- 1        0.649
- 2        0.685
- 3        0.688
- 4        0.699
- 5        0.689
- 6        0.698
- 7        0.699
- 8        0.696
- 9        0.679
-10        0.693
-11        0.690
-12        0.753
-                                           elpd_diff se_diff
-distortion_learning                           0.0       0.0 
-distortion_instruction_learning              -0.4       1.2 
-distortion_learning_forgetting               -1.5       0.8 
-instruction_learning                         -1.7       3.1 
-distortion                                   -3.1       2.1 
-distortion_instruction_learning_forgetting   -3.4       1.6 
-distortion_instruction                       -4.3       2.2 
-constant_bias                                -4.8       2.6 
-learning                                    -96.4      13.5 
-no_bias                                    -241.2      21.0 
-instruction                                -282.9      23.9 
-ideal_learner                              -305.4      24.7 
+# A tibble: 9 x 6
+  experiment model                                 elpd_loo    se p_loo
+  <chr>      <chr>                                    <dbl> <dbl> <dbl>
+1 exp13      no_bias                                 -4110.  59.8  124.
+2 exp13      constant_bias                           -3874.  60.1  168.
+3 exp13      ideal_learner                           -4174.  64.4  135.
+4 exp13      learning                                -3965.  58.7  146.
+5 exp13      prior                                   -4152.  64.1  148.
+6 exp13      distortion_offset                       -3872.  60.0  168.
+7 exp13      prior_learning                          -3871.  59.9  173.
+8 exp13      distortion_offset_learning              -3869.  60.1  172.
+9 exp13      distortion_offset_learning_forgetting   -3870.  60.1  173.
+  max_pareto_k
+         <dbl>
+1        0.649
+2        0.685
+3        0.688
+4        0.689
+5        0.699
+6        0.699
+7        0.679
+8        0.698
+9        0.690
+                                      elpd_diff se_diff
+distortion_offset_learning               0.0       0.0 
+distortion_offset_learning_forgetting   -1.5       0.8 
+prior_learning                          -1.7       3.1 
+distortion_offset                       -3.1       2.1 
+constant_bias                           -4.8       2.6 
+learning                               -96.4      13.5 
+no_bias                               -241.2      21.0 
+prior                                 -282.9      23.9 
+ideal_learner                         -305.4      24.7 
 

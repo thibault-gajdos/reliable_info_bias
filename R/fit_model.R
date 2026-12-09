@@ -4,24 +4,25 @@
 ## <experiment>: exp11 (Unaware and Aware subjects together), exp12, exp13
 ##   (True and Deceptive subjects together).
 ## <model>: the name lists the channels that are on, in a fixed order.
-##   Distortion: alpha0, and beta0 in exp13. Instruction: V0 (exp13 only).
-##   Learning: kappa. Forgetting: delta.
-##   A channel that is off takes its default: alpha0 = 1 and beta0 = 0; V0 = 1/2;
+##   Distortion: alpha0. Instruction (exp13 only), in one of two forms:
+##   offset (beta0 * c) or prior (V0). Learning: kappa. Forgetting: delta.
+##   A channel that is off takes its default: alpha0 = 1; beta0 = 0; V0 = 1/2;
 ##   kappa = 1; delta = 1.
-##   no_bias                           samples only
-##   constant_bias                     samples + constant bias K towards the
-##                                     reference colour
-##   ideal_learner                     samples + logit(V_B), no channel
-##   distortion                        distortion
-##   learning                          learning
-##   distortion_learning               distortion + learning
-##   instruction                       instruction (exp13 only)
-##   distortion_instruction            distortion + instruction (exp13 only)
-##   instruction_learning              instruction + learning (exp13 only)
-##   distortion_instruction_learning   all three channels (exp13 only)
+##   no_bias                      samples only
+##   constant_bias                samples + constant bias K towards the
+##                                reference colour
+##   ideal_learner                samples + logit(V_B), no channel
+##   distortion                   distortion
+##   learning                     learning
+##   distortion_learning          distortion + learning
+## Exp13 only:
+##   offset, prior                instruction
+##   distortion_offset, distortion_prior
+##   offset_learning, prior_learning
+##   distortion_offset_learning, distortion_prior_learning
 ## Controls, with forgetting added to the best models:
 ##   distortion_learning_forgetting
-##   distortion_instruction_learning_forgetting  (exp13 only)
+##   distortion_offset_learning_forgetting  (exp13 only)
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
 ## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
 ##   subj_info, model_info) and results/loo/<experiment>/<model>.rdata.
@@ -42,32 +43,33 @@ adapt_delta <- if (length(args) >= 3) as.numeric(args[3]) else 0.9
 ## MODELS
 ##################################################
 
-## Stan file and flags of each model. beta0 (distortion) is estimated in exp13
-## only.
-b13 <- as.integer(experiment == "exp13")
+## Stan file and flags of each model.
 learn <- function(a0, d, b0, k, v) {
   list(stan = "base_rate_learning", alpha0_fixed = a0, delta_fixed = d, beta0_on = b0,
        kappa_on = k, v0_on = v)
 }
 models <- list(
-  no_bias                         = list(stan = "constant_bias", bias_on = 0),
-  constant_bias                   = list(stan = "constant_bias", bias_on = 1),
-  #                                      alpha0_fixed, delta_fixed, beta0_on, kappa_on, v0_on
-  ideal_learner                   = learn(1, 1, 0,   0, 0),
-  distortion                      = learn(0, 1, b13, 0, 0),
-  learning                        = learn(1, 1, 0,   1, 0),
-  distortion_learning             = learn(0, 1, b13, 1, 0),
-  instruction                     = learn(1, 1, 0,   0, 1),
-  distortion_instruction          = learn(0, 1, 1,   0, 1),
-  instruction_learning            = learn(1, 1, 0,   1, 1),
-  distortion_instruction_learning = learn(0, 1, 1,   1, 1),
-  distortion_learning_forgetting  = learn(0, 0, b13, 1, 0),
-  distortion_instruction_learning_forgetting = learn(0, 0, 1, 1, 1)
+  no_bias                    = list(stan = "constant_bias", bias_on = 0),
+  constant_bias              = list(stan = "constant_bias", bias_on = 1),
+  #                                 alpha0_fixed, delta_fixed, beta0_on, kappa_on, v0_on
+  ideal_learner              = learn(1, 1, 0, 0, 0),
+  distortion                 = learn(0, 1, 0, 0, 0),
+  learning                   = learn(1, 1, 0, 1, 0),
+  distortion_learning        = learn(0, 1, 0, 1, 0),
+  offset                     = learn(1, 1, 1, 0, 0),
+  prior                      = learn(1, 1, 0, 0, 1),
+  distortion_offset          = learn(0, 1, 1, 0, 0),
+  distortion_prior           = learn(0, 1, 0, 0, 1),
+  offset_learning            = learn(1, 1, 1, 1, 0),
+  prior_learning             = learn(1, 1, 0, 1, 1),
+  distortion_offset_learning = learn(0, 1, 1, 1, 0),
+  distortion_prior_learning  = learn(0, 1, 0, 1, 1),
+  distortion_learning_forgetting        = learn(0, 0, 0, 1, 0),
+  distortion_offset_learning_forgetting = learn(0, 0, 1, 1, 0)
 )
 stopifnot(experiment %in% c("exp11", "exp12", "exp13"), model %in% names(models))
 model_info <- models[[model]]
-exp13_only <- c("instruction", "distortion_instruction", "instruction_learning",
-                "distortion_instruction_learning", "distortion_instruction_learning_forgetting")
+exp13_only <- grep("offset|prior", names(models), value = TRUE)
 if (model %in% exp13_only && experiment != "exp13") {
   stop(model, " needs an instruction: exp13 only.")
 }
