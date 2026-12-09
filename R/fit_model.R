@@ -28,6 +28,10 @@
 ##   distortion_learning     distortion + learning
 ##   instruction_learning    instruction + learning (exp13 only)
 ##   learning_full           all three channels
+## Same, with delta = 1 (kappa alone in the learning channel):
+##   instruction_learning_no_decay  instruction + learning (exp13 only)
+##   learning_full_no_decay         all three channels (exp13 only; in exp11 and
+##                                  exp12 it is learning_conservative)
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
 ## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
 ##   subj_info, model_info) and results/loo/<experiment>/<model>.rdata.
@@ -78,11 +82,16 @@ models <- list(
   distortion_learning  = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 0,
                               beta0_on = as.integer(experiment == "exp13"), kappa_on = 1, v0_on = 0),
   instruction_learning = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 0, beta0_on = 0,
-                              kappa_on = 1, v0_on = 1)
+                              kappa_on = 1, v0_on = 1),
+  instruction_learning_no_decay = list(stan = "base_rate_learning", alpha0_fixed = 1, delta_fixed = 1,
+                                       beta0_on = 0, kappa_on = 1, v0_on = 1),
+  learning_full_no_decay = list(stan = "base_rate_learning", alpha0_fixed = 0, delta_fixed = 1,
+                                beta0_on = 1, kappa_on = 1, v0_on = 1)
 )
 stopifnot(experiment %in% c("exp11", "exp12", "exp13"), model %in% names(models))
 model_info <- models[[model]]
-exp13_only <- c("learning_instruction", "instruction_only", "distortion_instruction", "instruction_learning")
+exp13_only <- c("learning_instruction", "instruction_only", "distortion_instruction", "instruction_learning",
+                "instruction_learning_no_decay", "learning_full_no_decay")
 if (model %in% exp13_only && experiment != "exp13") {
   stop(model, " needs an instruction: exp13 only.")
 }

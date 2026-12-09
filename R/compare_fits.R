@@ -25,7 +25,8 @@ dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 model_order <- c("no_bias", "constant_bias", "ideal_learner", "learning",
                  "learning_instruction", "learning_no_decay", "learning_conservative",
                  "learning_only", "learning_only_no_decay", "instruction_only", "distortion_instruction",
-                 "distortion_learning", "instruction_learning", "learning_full")
+                 "distortion_learning", "instruction_learning", "learning_full",
+                 "instruction_learning_no_decay", "learning_full_no_decay")
 
 ##################################################
 ## 1. LOO WITHIN EACH EXPERIMENT

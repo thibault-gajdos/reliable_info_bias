@@ -40,6 +40,8 @@ Experiments: `exp11` (Unaware and Aware subjects together), `exp12` (Undirected)
 | | `learning_full` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c, and the prior mean V₀ of the instructed colour free |
 | | `learning_only` | ℓ(V_B) (α₀ = 1), with δ and κ free |
 | | `learning_only_no_decay` | ℓ(V_B) (α₀ = 1, δ = 1), with κ free |
+| | `instruction_learning_no_decay` | ℓ(V_B) (α₀ = 1, δ = 1), with κ and V₀ free (Experiment 13 only) |
+| | `learning_full_no_decay` | α₀ · ℓ(V_B) + β₀ · c (δ = 1), with κ and V₀ free (Experiment 13 only) |
 | | `instruction_only` | ℓ(V_B) (α₀ = 1, δ = κ = 1), with V₀ free (Experiment 13 only) |
 | | `distortion_instruction` | α₀ · ℓ(V_B) + β₀ · c (δ = κ = 1), with V₀ free (Experiment 13 only) |
 | | `distortion_learning` | α₀ · ℓ(V_B), with δ and κ free; in Experiment 13, + β₀ · c |
