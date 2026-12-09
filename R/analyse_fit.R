@@ -1,7 +1,8 @@
 ## Diagnostics, posterior summaries and posterior predictive checks for one fit.
 ## Run from the project root, after R/fit_model.R:
 ##   Rscript R/analyse_fit.R <experiment> <model>
-## Outputs: results/analysis/<experiment>/<model>/ (report.txt, tables, figures)
+## Outputs: results/analysis/<experiment>/<model>/ (report.txt, tables, figures;
+##   traces_*.png and ranks_*.png: trace and rank plots of the chains)
 
 suppressMessages({
   library(tidyverse)
@@ -92,6 +93,31 @@ flag <- conv %>% filter(rhat > 1.01 | ess_bulk < 400 | ess_tail < 400)
 cat("Parameters with Rhat > 1.01 or ESS < 400:", nrow(flag), "\n")
 if (nrow(flag) > 0) print(flag, n = 30)
 cat("\n")
+
+## Trace plots and rank plots of the chains (one colour per chain): the
+## population parameters on the sampling scale, and the 12 parameters with the
+## lowest bulk ESS. A rank plot shows, for each chain, the histogram of the ranks
+## of its draws among all draws; well-mixed chains give flat, overlapping
+## histograms.
+chain_plots <- function(vars, name) {
+  d <- fit$draws(vars)
+  ## params[n,k] is renamed "<parameter> (subject n)"
+  v <- variables(d)
+  m <- regmatches(v, regexec("^params\\[(\\d+),(\\d+)\\]$", v))
+  variables(d) <- map2_chr(v, m, function(v, x)
+    if (length(x) == 3) sprintf("%s (subject %s)", par_names[as.integer(x[3])], x[2]) else v)
+  h <- 1.2 + 1.6 * ceiling(length(v) / 3)
+  ggsave(file.path(out_dir, paste0("traces_", name, ".png")),
+         mcmc_trace(d, facet_args = list(ncol = 3)) + scale_colour_brewer(palette = "Dark2") +
+           theme_bw(base_size = 8),
+         width = 10, height = h, dpi = 120)
+  ggsave(file.path(out_dir, paste0("ranks_", name, ".png")),
+         mcmc_rank_overlay(d, facet_args = list(ncol = 3)) + scale_colour_brewer(palette = "Dark2") +
+           theme_bw(base_size = 8),
+         width = 10, height = h, dpi = 120)
+}
+chain_plots(hyper_vars, "population")
+chain_plots(conv %>% arrange(ess_bulk) %>% slice_head(n = 12) %>% pull(variable), "lowest_ess")
 
 ##################################################
 ## 3. POPULATION SUMMARIES
