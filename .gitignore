@@ -12,3 +12,6 @@ results/fits/
 # old multi-page pairs plots (replaced by pairs_subjects/)
 results/analysis/**/pairs_subjects.pdf
 Claude outputs/
+# logs and run times of the fits
+results/logs/
+results/timing.tsv
