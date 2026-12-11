@@ -1,0 +1,12 @@
+# compiled Stan model
+stan/base_rate_learning
+# renv library
+renv/library/
+renv/staging/
+# SLURM logs
+output/
+error/
+# per-fit results (heavy); results/<study>/compare/ is tracked
+results/*/loo/
+results/*/summary/
+results/*/truth/
