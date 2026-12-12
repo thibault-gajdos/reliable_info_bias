@@ -27,7 +27,9 @@ model_order <- c("no_bias", "constant_bias", "ideal_learner",
                  "offset", "prior", "distortion_offset", "distortion_prior",
                  "offset_learning", "prior_learning",
                  "distortion_offset_learning", "distortion_prior_learning",
-                 "distortion_learning_forgetting", "distortion_offset_learning_forgetting")
+                 "distortion_learning_forgetting", "distortion_offset_learning_forgetting",
+                 "distortion_learning_smooth", "offset_learning_smooth", "prior_learning_smooth",
+                 "distortion_learning_labels", "offset_learning_labels")
 
 ##################################################
 ## 1. LOO WITHIN EACH EXPERIMENT

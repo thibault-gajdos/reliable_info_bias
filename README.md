@@ -47,9 +47,16 @@ The models of `base_rate_learning.stan` combine channels. A model's name lists t
 | | `offset`, `prior`, `distortion_offset`, `distortion_prior`, `offset_learning`, `prior_learning`, `distortion_offset_learning`, `distortion_prior_learning` | 13 |
 | | `distortion_learning_forgetting` (control) | all |
 | | `distortion_offset_learning_forgetting` (control) | 13 |
+| `base_rate_learning_groups.stan` | `distortion_learning_smooth` (check) | all |
+| | `offset_learning_smooth`, `prior_learning_smooth` (checks) | 13 |
+| | `distortion_learning_labels` (check) | 11 |
+| | `offset_learning_labels` (check) | 13 |
 
 The base-rate term of `base_rate_learning.stan` is α₀ · ℓ(V_B) + β₀ · c.
 The controls add forgetting to the best models.
+`base_rate_learning_groups.stan` is `base_rate_learning.stan` with two additions, used only by the checks.
+In the `_smooth` models, each feedback is replaced by the subject's frequency of Blue feedback over the session: the belief then depends on the trial number only, not on the sequence of feedback.
+In the `_labels` models, some parameters have one population mean per label (Unaware and Aware in Experiment 11; True and Deceptive in Experiment 13): `distortion_learning_labels` for α, α₀ and κ; `offset_learning_labels` for α, β₀ and κ. The mean of the second label is the mean of the first plus a difference d (prior N(0, 1)). `ratio_alpha`, `ratio_alpha0` and `ratio_kappa` are the ratios of the population medians, `diff_beta0` the difference of the means.
 In `prior` and `distortion_prior`, the effect of V₀ vanishes after a few trials: a prior of strength 2 is outweighed by a few feedbacks of full weight (κ = 1).
 These two models are then expected to predict as `ideal_learner` and `distortion`, with V₀ not informed.
 

@@ -23,6 +23,15 @@
 ## Controls, with forgetting added to the best models:
 ##   distortion_learning_forgetting
 ##   distortion_offset_learning_forgetting  (exp13 only)
+## Checks, with stan/base_rate_learning_groups.stan:
+##   distortion_learning_smooth, offset_learning_smooth, prior_learning_smooth
+##     each feedback replaced by the subject's frequency of Blue feedback over
+##     the session: the belief depends on the trial number only (offset_ and
+##     prior_ in exp13 only)
+##   distortion_learning_labels  one population mean per label (Unaware, Aware)
+##     for alpha, alpha0, kappa (exp11 only)
+##   offset_learning_labels      one population mean per label (True, Deceptive)
+##     for alpha, beta0, kappa (exp13 only)
 ## adapt_delta: target acceptance rate of the sampler (default 0.9).
 ## iter_sampling, iter_warmup: iterations per chain (defaults 1000 and 2000).
 ## Outputs: results/fits/<experiment>/<model>.rdata (fit, subjs, data_list,
@@ -51,6 +60,14 @@ learn <- function(a0, d, b0, k, v) {
   list(stan = "base_rate_learning", alpha0_fixed = a0, delta_fixed = d, beta0_on = b0,
        kappa_on = k, v0_on = v)
 }
+## Models of stan/base_rate_learning_groups.stan: smooth = 1 replaces the
+## feedback by its frequency; labels: parameters with one mean per label
+check <- function(a0, d, b0, k, v, smooth = 0, labels = c()) {
+  c(learn(a0, d, b0, k, v)[-1],
+    list(stan = "base_rate_learning_groups", smooth = smooth,
+         lab_alpha = as.integer("alpha" %in% labels), lab_alpha0 = as.integer("alpha0" %in% labels),
+         lab_beta0 = as.integer("beta0" %in% labels), lab_kappa = as.integer("kappa" %in% labels)))
+}
 models <- list(
   no_bias                    = list(stan = "constant_bias", bias_on = 0),
   constant_bias              = list(stan = "constant_bias", bias_on = 1),
@@ -68,11 +85,19 @@ models <- list(
   distortion_offset_learning = learn(0, 1, 1, 1, 0),
   distortion_prior_learning  = learn(0, 1, 0, 1, 1),
   distortion_learning_forgetting        = learn(0, 0, 0, 1, 0),
-  distortion_offset_learning_forgetting = learn(0, 0, 1, 1, 0)
+  distortion_offset_learning_forgetting = learn(0, 0, 1, 1, 0),
+  distortion_learning_smooth = check(0, 1, 0, 1, 0, smooth = 1),
+  offset_learning_smooth     = check(1, 1, 1, 1, 0, smooth = 1),
+  prior_learning_smooth      = check(1, 1, 0, 1, 1, smooth = 1),
+  distortion_learning_labels = check(0, 1, 0, 1, 0, labels = c("alpha", "alpha0", "kappa")),
+  offset_learning_labels     = check(1, 1, 1, 1, 0, labels = c("alpha", "beta0", "kappa"))
 )
 stopifnot(experiment %in% c("exp11", "exp12", "exp13"), model %in% names(models))
 model_info <- models[[model]]
 exp13_only <- grep("offset|prior", names(models), value = TRUE)
+if (model == "distortion_learning_labels" && experiment != "exp11") {
+  stop(model, " needs two labels without instruction: exp11 only.")
+}
 if (model %in% exp13_only && experiment != "exp13") {
   stop(model, " needs an instruction: exp13 only.")
 }
@@ -188,7 +213,15 @@ data_list <- list(
   G = length(unique(files$group)), grp = subj_info$grp,
   grainsize = 5
 )
-data_list <- c(data_list, model_info[setdiff(names(model_info), "stan")])
+data_list <- c(data_list, model_info[setdiff(names(model_info), c("stan", "smooth"))])
+## Models of base_rate_learning_groups.stan: labels, and smoothed feedback
+if (model_info$stan == "base_rate_learning_groups") {
+  data_list$L <- length(unique(subj_info$label))
+  data_list$lab <- match(subj_info$label, unique(files$label))
+  if (model_info$smooth == 1) {
+    for (n in 1:N) data_list$feedback[n, 1:subj_info$T[n]] <- subj_info$freq_blue[n]
+  }
+}
 
 ##################################################
 ## FIT

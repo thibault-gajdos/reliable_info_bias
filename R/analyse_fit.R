@@ -34,7 +34,7 @@ label    <- subj_info$label     # Unaware / Aware, Undirected, True / Deceptive
 labels   <- unique(label)
 
 ## Columns of params, and the subject parameters that are estimated
-learning <- model_info$stan == "base_rate_learning"
+learning <- model_info$stan %in% c("base_rate_learning", "base_rate_learning_groups")
 par_names <- if (learning) c("alpha", "beta", "lambda", "alpha0", "beta0", "delta", "kappa", "V0") else
   c("alpha", "beta", "lambda", "K")
 est_pars <- c("alpha", "beta", "lambda")
@@ -54,7 +54,7 @@ sizes <- fit$metadata()$stan_variable_sizes
 present <- function(v) v[v %in% names(sizes) & map_lgl(v, ~ prod(sizes[[.x]]) > 0)]
 hyper_vars <- present(c("mu_pr", "sigma_pr", "mu_K", "sigma_K", "mu_a0", "sigma_a0",
                         "mu_b0", "sigma_b0", "mu_d", "sigma_d", "mu_k", "sigma_k",
-                        "mu_v", "sigma_v"))
+                        "mu_v", "sigma_v", "d_a", "d_a0", "d_b0", "d_k"))
 mu_vars <- c(paste0("mu_", intersect(est_pars, c("alpha", "beta", "lambda", "alpha0", "beta0", "delta", "kappa", "V0"))),
              present("mu_K"))
 
@@ -126,7 +126,8 @@ chain_plots(conv %>% arrange(ess_bulk) %>% slice_head(n = 12) %>% pull(variable)
 ## mu_x: population median of x; mu_K[g]: population mean of K in group g;
 ## sigma_*: standard deviations between subjects, on the unconstrained scale.
 cat("== 3. Population medians and standard deviations\n")
-grp_tab <- fit$summary(c(mu_vars, present(c("sigma_pr", "sigma_K", "sigma_a0", "sigma_b0", "sigma_d", "sigma_k", "sigma_v"))),
+grp_tab <- fit$summary(c(mu_vars, present(c("sigma_pr", "sigma_K", "sigma_a0", "sigma_b0", "sigma_d", "sigma_k", "sigma_v",
+                                            "ratio_alpha", "ratio_alpha0", "ratio_kappa", "diff_beta0"))),
                        median = median,
                        q2.5 = ~unname(quantile(.x, 0.025)),
                        q97.5 = ~unname(quantile(.x, 0.975)))
@@ -134,6 +135,9 @@ print(grp_tab, n = 30)
 write_csv(grp_tab, file.path(out_dir, "population_summary.csv"))
 cat("sigma_pr follows alpha (log scale), beta, lambda (probit scale)\n")
 if ("mu_K" %in% mu_vars) cat("mu_K[g]: groups", paste(unique(subj_info$group[order(subj_info$grp)]), collapse = ", "), "\n")
+if (length(present(c("d_a", "d_a0", "d_b0", "d_k"))) > 0)
+  cat("ratio_* and diff_beta0:", unique(label[data_list$lab == 2]), "relative to",
+      unique(label[data_list$lab == 1]), "\n")
 cat("\n")
 
 ##################################################
