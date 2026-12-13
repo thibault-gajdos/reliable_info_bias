@@ -11,7 +11,7 @@ generating model fitted to its own data.
 
 | Study | Design | Candidate models |
 |---|---|---|
-| A | Exp 12: 26 subjects, 240 trials, no instruction | `ideal_learner`, `distortion`, `learning`, `distortion_learning` |
+| A | Exp 12: 26 subjects, 240 trials, no instruction | `ideal_learner`, `distortion`, `learning`, `distortion_learning`, `distortion_learning_smooth` |
 | B | Exp 13: 49 subjects (25 True, 24 Deceptive), 240 trials | `offset`, `distortion_offset`, `offset_learning`, `prior_learning`, `distortion_offset_learning`, `distortion_prior_learning` |
 
 The designs are the real sequences of samples and feedback (the feedback does
@@ -24,7 +24,7 @@ case.
 - Population medians of the base-rate parameters: a grid (`grid_values` in
   `R/recovery_setup.R`).
   - Study A: alpha0 in {0.3, 0.6, 1.5, 2.5}, kappa in {0.002, 0.005, 0.02, 0.1}:
-    25 combinations (1 + 4 + 4 + 16).
+    41 combinations (1 + 4 + 4 + 16 + 16).
   - Study B: alpha0 in {0.4, 2.0}, kappa in {0.003, 0.01, 0.05},
     beta0 in {0.2, 0.45}, V0 in {0.58, 0.65}: 42 combinations.
   - A parameter that is not free takes its default (alpha0 = 1, beta0 = 0,
@@ -37,6 +37,11 @@ case.
   values estimated on the real data, the same for all generating models.
   Base-rate parameters: standard deviations `sigma_base`.
 - delta = 1 in all models.
+- `distortion_learning_smooth` is `distortion_learning` with each feedback
+  replaced by the subject's frequency of Blue feedback over the session: the
+  belief depends on the trial number only, not on the sequence of feedback. It
+  is simulated in the same way, and fitted with
+  `stan/base_rate_learning_groups.stan` (real feedback).
 
 ## Files
 
@@ -49,6 +54,7 @@ case.
 | `R/recovery_compare.R` | Confusion and inversion matrices, classes, parameter recovery. |
 | `slurm/recovery.sh` | SLURM array script, one task per data set. |
 | `stan/base_rate_learning.stan` | Copy of `../stan/base_rate_learning.stan`. |
+| `stan/base_rate_learning_groups.stan` | Copy of `../stan/base_rate_learning_groups.stan` (smooth model). |
 | `renv.lock`, `.Rprofile`, `renv/` | renv environment of `reliable_info/model_recovery` (same packages). |
 
 ## Running on the cluster
@@ -60,7 +66,7 @@ Rscript -e 'renv::restore()'          # first time only
 Rscript R/compile_model.R             # once
 mkdir -p output error                 # SLURM logs (must exist before sbatch)
 Rscript R/recovery_fit.R --study=A --list=yes   # job grid and number of jobs
-sbatch --array=1-250 slurm/recovery.sh A 10     # study A: 25 combinations x 10 reps
+sbatch --array=1-410 slurm/recovery.sh A 10     # study A: 41 combinations x 10 reps
 sbatch --array=1-210 slurm/recovery.sh B 5      # study B: 42 combinations x 5 reps
 ```
 

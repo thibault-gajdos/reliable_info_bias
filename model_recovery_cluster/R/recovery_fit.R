@@ -20,7 +20,8 @@ source("R/recovery_setup.R")
 opt <- parse_args(list(study = "A", job_id = 1, n_reps = 10, n_chains = 4,
                        threads_per_chain = 2, iter_warmup = 1000, iter_sampling = 1000,
                        adapt_delta = NA_real_, max_treedepth = 12, list = "no",
-                       stan_exe = "stan/base_rate_learning"))
+                       stan_exe = "stan/base_rate_learning",
+                       stan_exe_smooth = "stan/base_rate_learning_groups"))
 study <- opt$study
 stopifnot(study %in% names(studies))
 S <- studies[[study]]
@@ -56,7 +57,7 @@ key <- match(job$generating, names(model_flags)) * 1e4 + job$combo * 100 + job$r
 set.seed((key * 9973) %% 2147483647)
 design <- readRDS(S$design)
 truth <- simulate_params(study, job$generating, job$combo, design$N)
-choice <- simulate_choices(design, truth$subjects)
+choice <- simulate_choices(design, truth$subjects, smooth = job$generating %in% smooth_models)
 saveRDS(c(truth, list(job = job, choice = choice)), file.path(out, "truth", paste0(name, ".rds")))
 cat("Population values:", paste(names(truth$population), signif(truth$population, 3), sep = " = ", collapse = ", "), "\n")
 cat("Choices of Blue:", round(mean(choice[choice > 0] == 1), 3), "\n")
@@ -71,6 +72,14 @@ data_base <- list(N = design$N, T_max = design$T_max, I_max = design$I_max, Tsub
 ##################################################
 
 model <- cmdstan_model(exe_file = opt$stan_exe)
+model_smooth <- if (any(S$models %in% smooth_models)) cmdstan_model(exe_file = opt$stan_exe_smooth)
+## Data of the smooth models: feedback replaced by its frequency, one label
+data_smooth <- data_base
+for (n in 1:design$N) {
+  data_smooth$feedback[n, 1:design$Tsubj[n]] <- mean(design$feedback[n, 1:design$Tsubj[n]])
+}
+data_smooth <- c(data_smooth, list(L = 1L, lab = rep(1L, design$N), lab_alpha = 0L, lab_alpha0 = 0L,
+                                   lab_beta0 = 0L, lab_kappa = 0L))
 tmp <- file.path(tempdir(), name)
 dir.create(tmp, showWarnings = FALSE)
 pars <- c("alpha", "beta", "lambda", "alpha0", "beta0", "delta", "kappa", "V0")
@@ -79,8 +88,9 @@ for (m in S$models) {
   if (file.exists(loo_file(m))) { cat("--", m, ": done, skipping\n"); next }
   cat("--", m, "\n")
   t0 <- Sys.time()
-  fit <- tryCatch(model$sample(
-      data = c(data_base, model_flags[[m]]), seed = (key * 6271) %% 2147483647 + match(m, S$models),
+  smooth <- m %in% smooth_models
+  fit <- tryCatch((if (smooth) model_smooth else model)$sample(
+      data = c(if (smooth) data_smooth else data_base, model_flags[[m]]), seed = (key * 6271) %% 2147483647 + match(m, S$models),
       chains = opt$n_chains, parallel_chains = opt$n_chains,
       threads_per_chain = opt$threads_per_chain,
       iter_warmup = opt$iter_warmup, iter_sampling = opt$iter_sampling,
@@ -90,10 +100,11 @@ for (m in S$models) {
   if (is.null(fit)) next
 
   ## Diagnostics: R-hat and ESS of all sampled parameters
-  vars <- setdiff(fit$metadata()$stan_variables,
-                  c("lp__", "params", "K", "K_mean", "log_lik", "y_pred",
+  sizes <- fit$metadata()$stan_variable_sizes
+  vars <- setdiff(names(sizes)[sapply(sizes, prod) > 0],
+                  c("lp__", "params", "K", "K_mean", "log_lik", "y_pred", "off",
                     grep("^mu_(alpha|beta|lambda|alpha0|beta0|delta|kappa|V0)$",
-                         fit$metadata()$stan_variables, value = TRUE)))
+                         names(sizes), value = TRUE)))
   conv <- summarise_draws(fit$draws(vars), "rhat", "ess_bulk", "ess_tail")
   diag <- fit$diagnostic_summary(quiet = TRUE)
 

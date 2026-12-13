@@ -4,7 +4,8 @@
 ##
 ## Two studies, with the real designs:
 ##   A: no instruction (design of Exp 12, 26 subjects, 240 trials).
-##      Models: ideal_learner, distortion, learning, distortion_learning.
+##      Models: ideal_learner, distortion, learning, distortion_learning,
+##      distortion_learning_smooth.
 ##   B: instruction (design of Exp 13, 49 subjects: 25 True, 24 Deceptive).
 ##      Models: offset, distortion_offset, offset_learning, prior_learning,
 ##      distortion_offset_learning, distortion_prior_learning.
@@ -39,12 +40,18 @@ model_flags <- list(
   offset_learning            = learn(1L, 1L, 1L, 0L),
   prior_learning             = learn(1L, 0L, 1L, 1L),
   distortion_offset_learning = learn(0L, 1L, 1L, 0L),
-  distortion_prior_learning  = learn(0L, 0L, 1L, 1L)
+  distortion_prior_learning  = learn(0L, 0L, 1L, 1L),
+  distortion_learning_smooth = learn(0L, 0L, 1L, 0L)
 )
+## Models whose feedback is replaced by the subject's frequency of Blue feedback
+## over the session (fitted with base_rate_learning_groups.stan): the belief
+## depends on the trial number only, not on the sequence of feedback
+smooth_models <- c("distortion_learning_smooth")
 
 studies <- list(
   A = list(design = "data/design_exp12.rds",
-           models = c("ideal_learner", "distortion", "learning", "distortion_learning"),
+           models = c("ideal_learner", "distortion", "learning", "distortion_learning",
+                      "distortion_learning_smooth"),
            adapt_delta = 0.95),
   B = list(design = "data/design_exp13.rds",
            models = c("offset", "distortion_offset", "offset_learning", "prior_learning",
@@ -147,14 +154,17 @@ simulate_params <- function(study, generating, combo, N) {
   list(subjects = p, population = pop)
 }
 
-## Choices of each subject, as in trial_logit() of base_rate_learning.stan
-simulate_choices <- function(design, p) {
+## Choices of each subject, as in trial_logit() of base_rate_learning.stan.
+## smooth = TRUE: each feedback is replaced by the subject's frequency of Blue
+## feedback over the session
+simulate_choices <- function(design, p, smooth = FALSE) {
   N <- design$N
   choice <- array(-1L, c(N, design$T_max))
   for (n in 1:N) {
     c_n <- design$instr_c[n]
     V0B <- if (c_n > 0) p$V0[n] else if (c_n < 0) 1 - p$V0[n] else 0.5
     eB <- 2 * V0B - 1; eR <- -eB
+    fbar <- mean(design$feedback[n, 1:design$Tsubj[n]])
     for (t in 1:design$Tsubj[n]) {
       Vb <- (1 + eB) / (2 + eB + eR)
       I <- design$sample[n, t]
@@ -163,8 +173,9 @@ simulate_choices <- function(design, p) {
       L <- sum(sgn * exp(p$lambda[n] * (s - I)) * (p$alpha[n] * qlogis(design$proba[n, t, s]) + p$beta[n]))
       eta <- L + p$alpha0[n] * qlogis(min(max(Vb, 0.001), 0.999)) + p$beta0[n] * c_n
       choice[n, t] <- if (runif(1) < plogis(eta)) 1L else 2L
-      eB <- eB + p$kappa[n] * design$feedback[n, t]
-      eR <- eR + p$kappa[n] * (1 - design$feedback[n, t])
+      F <- if (smooth) fbar else design$feedback[n, t]
+      eB <- eB + p$kappa[n] * F
+      eR <- eR + p$kappa[n] * (1 - F)
     }
   }
   choice

@@ -1,7 +1,7 @@
 #!/bin/bash
 ## Model recovery: one array task = one simulated data set (all models fitted).
 ## From model_recovery_cluster/, after Rscript R/compile_model.R:
-##   sbatch --array=1-250 slurm/recovery.sh A 10   # study A: 25 combinations, 10 reps
+##   sbatch --array=1-410 slurm/recovery.sh A 10   # study A: 41 combinations, 10 reps
 ##   sbatch --array=1-210 slurm/recovery.sh B 5    # study B: 42 combinations, 5 reps
 ## Number of jobs: Rscript R/recovery_fit.R --study=A --list=yes
 #SBATCH --partition=Calcul
