@@ -7,8 +7,8 @@
 #SBATCH --partition=Calcul
 #SBATCH --mem-per-cpu=2G
 #SBATCH --ntasks-per-node=8
-#SBATCH --output=./output/log_%a.log
-#SBATCH --error=./error/log_%a.err
+#SBATCH --output=./output/log_%A_%a.log
+#SBATCH --error=./error/log_%A_%a.err
 #SBATCH --mail-user=thibault.gajdos@univ-amu.fr
 #SBATCH --mail-type=END,FAIL
 

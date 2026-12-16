@@ -53,6 +53,9 @@ case.
 | `R/recovery_fit.R` | One job: simulates one data set and fits all models of the study. |
 | `R/recovery_compare.R` | Confusion and inversion matrices, classes, parameter recovery. |
 | `slurm/recovery.sh` | SLURM array script, one task per data set. |
+| `slurm/compile.sh` | SLURM job: compiles the Stan models. |
+| `slurm/compare.sh` | SLURM job: `R/recovery_compare.R` for one study. |
+| `slurm/submit_A.sh` | Submits compile, fits and comparison of study A, chained. |
 | `stan/base_rate_learning.stan` | Copy of `../stan/base_rate_learning.stan`. |
 | `stan/base_rate_learning_groups.stan` | Copy of `../stan/base_rate_learning_groups.stan` (smooth model). |
 | `renv.lock`, `.Rprofile`, `renv/` | renv environment of `reliable_info/model_recovery` (same packages). |
@@ -63,18 +66,22 @@ From `model_recovery_cluster/`:
 
 ```bash
 Rscript -e 'renv::restore()'          # first time only
-Rscript R/compile_model.R             # once
 mkdir -p output error                 # SLURM logs (must exist before sbatch)
 Rscript R/recovery_fit.R --study=A --list=yes   # job grid and number of jobs
-sbatch --array=1-410 slurm/recovery.sh A 10     # study A: 41 combinations x 10 reps
-sbatch --array=1-210 slurm/recovery.sh B 5      # study B: 42 combinations x 5 reps
+bash slurm/submit_A.sh n05            # study A: compile, 410 fit tasks, comparison
 ```
 
-When the jobs are done:
+`slurm/submit_A.sh` only submits three jobs chained by dependencies
+(`slurm/compile.sh`, `slurm/recovery.sh A 10` as an array of 410 tasks,
+`slurm/compare.sh A 10`), and keeps the given Calcul node free. It appends the
+job numbers and the md5 sums of the scripts and Stan files to `submissions.log`.
+
+Study B, step by step:
 
 ```bash
-Rscript R/recovery_compare.R --study=A --n_reps=10
-Rscript R/recovery_compare.R --study=B --n_reps=5
+sbatch slurm/compile.sh
+sbatch --array=1-210 slurm/recovery.sh B 5      # 42 combinations x 5 reps
+sbatch slurm/compare.sh B 5                     # when the fits are done
 ```
 
 A job whose LOO files all exist is skipped, so failed or interrupted tasks can
