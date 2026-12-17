@@ -1,0 +1,16 @@
+"generating","class","n","proportion"
+"ideal_learner","misattributed",0,0
+"ideal_learner","retrieved",0,0
+"ideal_learner","tie",10,1
+"distortion","misattributed",0,0
+"distortion","retrieved",6,0.15
+"distortion","tie",34,0.85
+"learning","misattributed",0,0
+"learning","retrieved",3,0.075
+"learning","tie",37,0.925
+"distortion_learning","misattributed",9,0.05625
+"distortion_learning","retrieved",11,0.06875
+"distortion_learning","tie",140,0.875
+"distortion_learning_smooth","misattributed",7,0.04375
+"distortion_learning_smooth","retrieved",7,0.04375
+"distortion_learning_smooth","tie",146,0.9125
