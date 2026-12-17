@@ -46,6 +46,17 @@ pair_names <- sapply(pairs, paste, collapse = "-")
 experiment <- c(A = "exp12", B = "exp13")[[study]]
 pop_names <- c("alpha", "beta", "lambda", "alpha0", "beta0", "kappa", "V0")
 
+## Grid value (centre of the simulation) of a base-rate parameter, or its default
+grid_value <- function(gen, combo, q) {
+  g <- model_grid(study, gen)
+  if (q %in% names(g)) g[combo, q] else c(alpha0 = 1, beta0 = 0, kappa = 1, V0 = 0.5)[[q]]
+}
+## Base-rate parameters shown for a model: the free ones, and alpha0 * kappa if both are free
+shown_params <- function(gen) {
+  fp <- free_params(gen)
+  c(fp, if (all(c("alpha0", "kappa") %in% fp)) "alpha0_kappa")
+}
+
 ## ELPD difference of a - b (pointwise ELPD vectors) and its SE
 elpd_diff <- function(ea, eb) { d <- ea - eb; c(sum(d), sqrt(length(d)) * sd(d)) }
 
@@ -130,8 +141,9 @@ print(calib %>% select(generating, pair, n, median_diff, p_at_least_real) %>%
         pivot_wider(names_from = pair, values_from = c(median_diff, p_at_least_real)) %>%
         as.data.frame(), digits = 2)
 
-## Parameter recovery, population level: base-rate parameters that vary across
-## the data sets of the generating model, recovered by the generating model
+## Parameter recovery, population level: free base-rate parameters of the
+## generating model (and alpha0 * kappa if both are free), recovered by the
+## generating model
 rec <- fits %>% inner_join(P %>% select(dataset, generating, combo, alpha0, kappa, beta0, V0), by = "dataset") %>%
   filter(fitted == generating) %>%
   mutate(alpha0_kappa = alpha0 * kappa) %>%
@@ -139,9 +151,9 @@ rec <- fits %>% inner_join(P %>% select(dataset, generating, combo, alpha0, kapp
   mutate(recovered = case_when(parameter == "alpha0" ~ est_mu_alpha0, parameter == "kappa" ~ est_mu_kappa,
                                parameter == "beta0" ~ est_mu_beta0, parameter == "V0" ~ est_mu_V0,
                                parameter == "alpha0_kappa" ~ est_alpha0_kappa)) %>%
-  group_by(generating, parameter) %>% filter(n_distinct(true) > 1) %>% ungroup() %>%
+  group_by(generating) %>% filter(parameter %in% shown_params(first(generating))) %>% ungroup() %>%
   select(dataset, generating, combo, parameter, true, recovered)
-rec$kappa_true <- P$kappa[match(rec$dataset, P$dataset)]
+rec$kappa_grid <- mapply(grid_value, rec$generating, rec$combo, "kappa")
 write.csv(rec, file.path(out, "extra_recovery_population.csv"), row.names = FALSE)
 
 ##################################################
@@ -168,14 +180,16 @@ ggsave(file.path(out, "extra_gaps.png"), g1, width = 3 + 2.6 * length(pairs), he
 ## Study A: mean ELPD difference over the grid of alpha0 and kappa
 if (study == "A") {
   gg <- long %>% filter(generating %in% c("distortion_learning", "distortion_learning_smooth")) %>%
-    group_by(gen, combo, pair) %>%
-    summarise(alpha0 = median(alpha0), kappa = median(kappa), mean_diff = mean(diff), .groups = "drop") %>%
-    mutate(a0 = factor(signif(alpha0, 1)), k = factor(signif(kappa, 1)))
+    group_by(generating, gen, combo, pair) %>%
+    summarise(mean_diff = mean(diff), .groups = "drop") %>%
+    mutate(a0 = factor(mapply(grid_value, generating, combo, "alpha0")),
+           k = factor(mapply(grid_value, generating, combo, "kappa")))
   g2 <- ggplot(gg, aes(k, a0, fill = mean_diff)) + geom_tile(colour = "white") +
     geom_text(aes(label = sprintf("%.1f", mean_diff)), size = 3) +
     facet_grid(gen ~ pair) +
     scale_fill_gradient2(low = "steelblue", mid = "white", high = "firebrick", midpoint = 0,
-                         trans = scales::pseudo_log_trans(sigma = 1), name = "mean\ndifference") +
+                         trans = scales::pseudo_log_trans(sigma = 1), breaks = c(-10, -1, 0, 1, 10, 100),
+                         name = "mean\ndifference") +
     labs(x = expression("true " * kappa), y = expression("true " * alpha[0]),
          title = "Study A: mean ELPD difference over the grid (10 data sets per cell)",
          subtitle = sprintf("Real data (%s): %s", experiment,
@@ -189,9 +203,9 @@ rp <- rec %>% mutate(log_scale = parameter %in% c("alpha0", "kappa", "alpha0_kap
                      panel = paste0(abbrev[generating], ": ", ifelse(log_scale, paste0("log10 ", parameter), parameter)))
 if (nrow(rp) > 0) {
   g3 <- ggplot(rp, aes(t, r)) + geom_abline(colour = "grey60") +
-    geom_point(aes(colour = factor(signif(kappa_true, 1))), size = 1.3, alpha = 0.8) +
+    geom_point(aes(colour = factor(kappa_grid)), size = 1.3, alpha = 0.8) +
     facet_wrap(~ panel, scales = "free") +
-    scale_colour_viridis_d(name = expression("true " * kappa)) +
+    scale_colour_viridis_d(name = expression(kappa * " (grid)")) +
     labs(x = "True population median", y = "Recovered population median (posterior median)",
          title = sprintf("Study %s: recovery of the base-rate parameters (generating model fitted to its own data)", study)) + th
   ggsave(file.path(out, "extra_recovery.png"), g3, width = 11, height = 7.5, dpi = 200)
