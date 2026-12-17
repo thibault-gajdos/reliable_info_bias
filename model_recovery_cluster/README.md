@@ -49,9 +49,10 @@ case.
 |---|---|
 | `R/prepare_designs.R` | Builds `data/design_exp12.rds` and `data/design_exp13.rds` from `../data/`. Already run; the `.rds` files are included. |
 | `R/recovery_setup.R` | Studies, models, grids, population values, job grid, simulation. |
-| `R/compile_model.R` | Compiles `stan/base_rate_learning.stan` once, before the jobs. |
+| `R/compile_model.R` | Compiles `stan/base_rate_learning.stan` and `stan/base_rate_learning_groups.stan` once, before the jobs. |
 | `R/recovery_fit.R` | One job: simulates one data set and fits all models of the study. |
 | `R/recovery_compare.R` | Confusion and inversion matrices, classes, parameter recovery. |
+| `R/recovery_extra.R` | ELPD differences of selected pairs of models, calibration against the real data, population parameter recovery. Run on the Mac (reads `../results/loo/`). |
 | `slurm/recovery.sh` | SLURM array script, one task per data set. |
 | `slurm/compile.sh` | SLURM job: compiles the Stan models. |
 | `slurm/compare.sh` | SLURM job: `R/recovery_compare.R` for one study. |
@@ -60,9 +61,18 @@ case.
 | `stan/base_rate_learning_groups.stan` | Copy of `../stan/base_rate_learning_groups.stan` (smooth model). |
 | `renv.lock`, `.Rprofile`, `renv/` | renv environment of `reliable_info/model_recovery` (same packages). |
 
-## Running on the cluster
+## Full procedure
 
-From `model_recovery_cluster/`:
+**1. Copy the sources to the cluster** (on the Mac, from `model_recovery_cluster/`;
+the first time, also copy `data/`, `renv.lock`, `.Rprofile` and `renv/activate.R`):
+
+```bash
+rsync -avR R slurm stan/base_rate_learning.stan stan/base_rate_learning_groups.stan README.md \
+  cluster:reliable_info_bias/model_recovery_cluster/
+```
+
+**2. Fit on the cluster** (in a bash shell, not eshell, from
+`~/reliable_info_bias/model_recovery_cluster/`):
 
 ```bash
 Rscript -e 'renv::restore()'          # first time only
@@ -84,10 +94,31 @@ sbatch --array=1-210 slurm/recovery.sh B 5      # 42 combinations x 5 reps
 sbatch slurm/compare.sh B 5                     # when the fits are done
 ```
 
-A job whose LOO files all exist is skipped, so failed or interrupted tasks can
-be resubmitted with the same command. The seeds depend on the data set
+**3. Complete the missing fits, if any.** A job whose LOO files all exist is
+skipped, so failed or interrupted tasks can be resubmitted; their numbers are
+given by `Rscript R/recovery_fit.R --study=B --list=yes`. For example:
+
+```bash
+jid=$(sbatch --parsable --array=32,34,36 slurm/recovery.sh B 5)
+sbatch --dependency=afterany:$jid slurm/compare.sh B 5
+```
+
+The seeds depend on the data set
 (study, generating model, combination, repetition), not on the task number:
 increasing the number of repetitions keeps the existing data sets.
+
+**4. Bring the results back** (on the Mac, from `model_recovery_cluster/`):
+
+```bash
+rsync -av cluster:reliable_info_bias/model_recovery_cluster/results/ results/
+```
+
+**5. Additional analyses** (on the Mac, from `model_recovery_cluster/`):
+
+```bash
+Rscript R/recovery_extra.R --study=A --n_reps=10
+Rscript R/recovery_extra.R --study=B --n_reps=5
+```
 
 Options of `R/recovery_fit.R` (`--key=value`): `study`, `job_id`, `n_reps`,
 `n_chains` (4), `threads_per_chain` (2), `iter_warmup` (1000), `iter_sampling`
@@ -102,10 +133,9 @@ so about 20 jobs run at the same time.
 
 A fit takes about 5 to 10 minutes in study A (26 subjects) and 10 to 25
 minutes in study B (49 subjects, adapt_delta = 0.99), with 1000 + 1000
-iterations. A job fits 4 models in study A (about 0.5 to 1 hour) and 6 in
-study B (about 1.5 to 3 hours). In total, about 150 to 250 job-hours for
-study A (250 jobs), that is about 8 to 13 hours; and 300 to 600 job-hours for
-study B (210 jobs), that is about 15 to 30 hours.
+iterations. A job fits 5 models in study A (about 0.5 to 1.5 hours) and 6 in
+study B (about 1.5 to 7 hours). In total, about 300 to 500 job-hours for
+study A (410 jobs) and 300 to 600 job-hours for study B (210 jobs).
 
 ## Outputs (`results/<study>/`)
 
@@ -115,6 +145,7 @@ study B (210 jobs), that is about 15 to 30 hours.
 | `summary/<job>_fitted-<model>.rds` | Convergence (max R-hat, min ESS, divergences), posterior summaries of the population and subject parameters, run time |
 | `truth/<job>.rds` | Generating parameters (population and subjects) and simulated choices |
 | `compare/` | Written by `R/recovery_compare.R` (see below) |
+| `extra/` | Written by `R/recovery_extra.R` (see below) |
 
 The fits themselves are not kept (each would take several hundred MB).
 
@@ -133,3 +164,20 @@ The fits themselves are not kept (each would take several hundred MB).
 
 A data set is excluded if one of its fits has max R-hat of 1.1 or more, or 50
 divergences or more.
+
+`R/recovery_extra.R` writes, in `results/<study>/extra/`:
+
+- `pairwise.csv`: for each complete data set, the true population values, the
+  winner, and the ELPD difference (with its SE) of selected pairs of models
+  (A: DL-D, DL-L, DL-S; B: DOL-DO, OL-DO, OL-O, OL-PL, DOL-DPL);
+- `real.csv`: the same differences on the real data (Exp 12 for A, Exp 13 for B);
+- `gaps_by_combo.csv`: mean differences by generating model and grid combination;
+- `calibration.csv`: proportion of simulated data sets whose difference is at
+  least as large as the real one;
+- `fits.csv`, `recovery_population.csv`: ELPD, convergence and population
+  medians of each fit; true and recovered base-rate parameters;
+- `gaps.png`, `gaps_grid.png` (A), `recovery.png`.
+
+Abbreviations: D distortion, L learning, DL distortion_learning,
+S distortion_learning_smooth, O offset, DO distortion_offset, OL offset_learning,
+PL prior_learning, DOL distortion_offset_learning, DPL distortion_prior_learning.
