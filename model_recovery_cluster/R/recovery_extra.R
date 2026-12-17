@@ -4,18 +4,18 @@
 ##   Rscript R/recovery_extra.R --study=A --plots_only=yes   (figures from the CSV files)
 ## Reads results/<study>/{loo,summary,truth}/ and the LOO of the real data
 ## (../results/loo/<experiment>/<model>.rdata; study A: Exp 12, study B: Exp 13).
-## Writes results/<study>/extra/:
-##   pairwise.csv       one row per complete data set: true population values,
+## Writes, in results/<study>/compare/ (beside the outputs of R/recovery_compare.R):
+##   extra_pairwise.csv one row per complete data set: true population values,
 ##                      convergence, winner, and the ELPD difference of selected
 ##                      pairs of models with its SE
-##   fits.csv           one row per fit: ELPD, convergence, population medians
-##   real.csv           the same ELPD differences on the real data
-##   gaps_by_combo.csv  mean ELPD differences by generating model and combination
-##   calibration.csv    by generating model and pair: proportion of data sets with
+##   extra_fits.csv     one row per fit: ELPD, convergence, population medians
+##   extra_real.csv     the same ELPD differences on the real data
+##   extra_gaps_by_combo.csv  mean ELPD differences by generating model and combination
+##   extra_calibration.csv  by generating model and pair: proportion of data sets with
 ##                      an ELPD difference at least as large as on the real data
-##   recovery_population.csv  true and recovered population medians of the
+##   extra_recovery_population.csv  true and recovered population medians of the
 ##                      base-rate parameters (generating model fitted to its data)
-##   gaps.png, gaps_grid.png (study A), recovery.png
+##   extra_gaps.png, extra_gaps_grid.png (study A), extra_recovery.png
 ## Pairs of models: A, DL-D, DL-L, DL-S; B, DOL-DO, OL-DO, OL-O, OL-PL, DOL-DPL.
 ## A data set is used if all its fits exist and converged (max R-hat < 1.1 and
 ## fewer than 50 divergences), as in R/recovery_compare.R.
@@ -32,7 +32,7 @@ study <- opt$study
 S <- studies[[study]]
 models <- S$models
 base <- file.path("results", study)
-out <- file.path(base, "extra")
+out <- file.path(base, "compare")
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 
 abbrev <- c(ideal_learner = "IL", distortion = "D", learning = "L", distortion_learning = "DL",
@@ -84,8 +84,8 @@ if (opt$plots_only != "yes") {
     }
     rows[[length(rows) + 1]] <- r
   }
-  write.csv(bind_rows(rows), file.path(out, "pairwise.csv"), row.names = FALSE)
-  write.csv(bind_rows(fit_rows), file.path(out, "fits.csv"), row.names = FALSE)
+  write.csv(bind_rows(rows), file.path(out, "extra_pairwise.csv"), row.names = FALSE)
+  write.csv(bind_rows(fit_rows), file.path(out, "extra_fits.csv"), row.names = FALSE)
 
   ## Real data
   real_loo <- function(m) {
@@ -97,12 +97,12 @@ if (opt$plots_only != "yes") {
     d <- elpd_diff(real_loo(p[1]), real_loo(p[2]))
     data.frame(pair = paste(p, collapse = "-"), diff = d[1], se = d[2])
   }))
-  write.csv(real, file.path(out, "real.csv"), row.names = FALSE)
+  write.csv(real, file.path(out, "extra_real.csv"), row.names = FALSE)
 }
 
-P <- read.csv(file.path(out, "pairwise.csv"), check.names = FALSE)
-fits <- read.csv(file.path(out, "fits.csv"), check.names = FALSE)
-real <- read.csv(file.path(out, "real.csv"))
+P <- read.csv(file.path(out, "extra_pairwise.csv"), check.names = FALSE)
+fits <- read.csv(file.path(out, "extra_fits.csv"), check.names = FALSE)
+real <- read.csv(file.path(out, "extra_real.csv"))
 cat("Complete data sets:", nrow(P), "| converged:", sum(P$conv), "\n")
 P <- P %>% filter(conv) %>% mutate(gen = factor(abbrev[generating], levels = abbrev[models]))
 
@@ -118,12 +118,12 @@ gaps <- long %>% group_by(generating, combo, pair) %>%
   summarise(alpha0 = median(alpha0), kappa = median(kappa), beta0 = median(beta0), V0 = median(V0),
             n = n(), mean_diff = mean(diff), .groups = "drop") %>%
   pivot_wider(names_from = pair, values_from = mean_diff)
-write.csv(gaps, file.path(out, "gaps_by_combo.csv"), row.names = FALSE)
+write.csv(gaps, file.path(out, "extra_gaps_by_combo.csv"), row.names = FALSE)
 
 calib <- long %>% left_join(real %>% rename(real = diff, real_se = se), by = "pair") %>%
   group_by(generating, pair, real) %>%
   summarise(n = n(), median_diff = median(diff), p_at_least_real = mean(diff >= real), .groups = "drop")
-write.csv(calib, file.path(out, "calibration.csv"), row.names = FALSE)
+write.csv(calib, file.path(out, "extra_calibration.csv"), row.names = FALSE)
 cat("\nReal data (", experiment, "):\n", sep = ""); print(real)
 cat("\nProportion of simulated data sets with a difference at least as large as the real one:\n")
 print(calib %>% select(generating, pair, n, median_diff, p_at_least_real) %>%
@@ -142,7 +142,7 @@ rec <- fits %>% inner_join(P %>% select(dataset, generating, combo, alpha0, kapp
   group_by(generating, parameter) %>% filter(n_distinct(true) > 1) %>% ungroup() %>%
   select(dataset, generating, combo, parameter, true, recovered)
 rec$kappa_true <- P$kappa[match(rec$dataset, P$dataset)]
-write.csv(rec, file.path(out, "recovery_population.csv"), row.names = FALSE)
+write.csv(rec, file.path(out, "extra_recovery_population.csv"), row.names = FALSE)
 
 ##################################################
 ## FIGURES
@@ -163,7 +163,7 @@ g1 <- ggplot(long, aes(gen, diff)) +
   labs(x = "Generating model", y = "ELPD difference (pseudo-log scale)",
        title = sprintf("Study %s: ELPD differences of selected pairs, one point per data set (n = %d)", study, nrow(P)),
        subtitle = sprintf("Dashed red line: the same difference on the real data (%s)", experiment)) + th
-ggsave(file.path(out, "gaps.png"), g1, width = 3 + 2.6 * length(pairs), height = 4.2, dpi = 200)
+ggsave(file.path(out, "extra_gaps.png"), g1, width = 3 + 2.6 * length(pairs), height = 4.2, dpi = 200)
 
 ## Study A: mean ELPD difference over the grid of alpha0 and kappa
 if (study == "A") {
@@ -180,7 +180,7 @@ if (study == "A") {
          title = "Study A: mean ELPD difference over the grid (10 data sets per cell)",
          subtitle = sprintf("Real data (%s): %s", experiment,
                             paste(sprintf("%s %+.1f ± %.1f", real$pair, real$diff, real$se), collapse = ", "))) + th
-  ggsave(file.path(out, "gaps_grid.png"), g2, width = 10, height = 5.5, dpi = 200)
+  ggsave(file.path(out, "extra_gaps_grid.png"), g2, width = 10, height = 5.5, dpi = 200)
 }
 
 ## Population parameter recovery
@@ -194,6 +194,6 @@ if (nrow(rp) > 0) {
     scale_colour_viridis_d(name = expression("true " * kappa)) +
     labs(x = "True population median", y = "Recovered population median (posterior median)",
          title = sprintf("Study %s: recovery of the base-rate parameters (generating model fitted to its own data)", study)) + th
-  ggsave(file.path(out, "recovery.png"), g3, width = 11, height = 7.5, dpi = 200)
+  ggsave(file.path(out, "extra_recovery.png"), g3, width = 11, height = 7.5, dpi = 200)
 }
 cat("\nWritten in", out, "\n")

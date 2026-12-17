@@ -7,6 +7,30 @@ select the model with the highest ELPD (PSIS-LOO), and build the confusion and
 inversion matrices. The same fits give the parameter recovery of each
 generating model fitted to its own data.
 
+## Overview
+
+| Step | Where | R script | Launched by | Output |
+|---|---|---|---|---|
+| 0. Designs of Exp 12 and 13 | already done | `R/prepare_designs.R` | by hand | `data/design_exp1*.rds` |
+| 1. Compile the two Stan files | cluster | `R/compile_model.R` | `slurm/compile.sh` | `stan/base_rate_learning`, `stan/base_rate_learning_groups` |
+| 2. Simulate and fit one data set (one array task per data set) | cluster | `R/recovery_fit.R` | `slurm/recovery.sh` | `results/<study>/{loo,summary,truth}/` |
+| 3. Confusion and inversion matrices, classes, parameter recovery | cluster | `R/recovery_compare.R` | `slurm/compare.sh` | `results/<study>/compare/` |
+| 4. Pairs of models, calibration against the real data | Mac | `R/recovery_extra.R` | by hand | `results/<study>/compare/extra_*` |
+
+`R/recovery_setup.R` holds the definitions used by all scripts (studies, models,
+grids, population values, job grid, simulation). `slurm/submit.sh` submits steps
+1 to 3 of one study, chained. Step 4 runs on the Mac because it reads the LOO
+of the real data in `../results/loo/`, which is not on the cluster.
+
+All figures are in `results/<study>/compare/`:
+
+| Figure | Content | Written by |
+|---|---|---|
+| `recovery.pdf` | Confusion and inversion matrices, classes, parameter recovery (population and subjects) | `R/recovery_compare.R` |
+| `extra_gaps.png` | ELPD differences of selected pairs, one point per data set, with the real value | `R/recovery_extra.R` |
+| `extra_gaps_grid.png` | Study A: mean ELPD differences over the grid of alpha0 and kappa | `R/recovery_extra.R` |
+| `extra_recovery.png` | Recovery of the population base-rate parameters | `R/recovery_extra.R` |
+
 ## Two studies
 
 | Study | Design | Candidate models |
@@ -56,7 +80,7 @@ case.
 | `slurm/recovery.sh` | SLURM array script, one task per data set. |
 | `slurm/compile.sh` | SLURM job: compiles the Stan models. |
 | `slurm/compare.sh` | SLURM job: `R/recovery_compare.R` for one study. |
-| `slurm/submit_A.sh` | Submits compile, fits and comparison of study A, chained. |
+| `slurm/submit.sh` | Submits compile, fits and comparison of one study, chained. |
 | `stan/base_rate_learning.stan` | Copy of `../stan/base_rate_learning.stan`. |
 | `stan/base_rate_learning_groups.stan` | Copy of `../stan/base_rate_learning_groups.stan` (smooth model). |
 | `renv.lock`, `.Rprofile`, `renv/` | renv environment of `reliable_info/model_recovery` (same packages). |
@@ -76,27 +100,21 @@ rsync -avR R slurm stan/base_rate_learning.stan stan/base_rate_learning_groups.s
 
 ```bash
 Rscript -e 'renv::restore()'          # first time only
-mkdir -p output error                 # SLURM logs (must exist before sbatch)
 Rscript R/recovery_fit.R --study=A --list=yes   # job grid and number of jobs
-bash slurm/submit_A.sh n05            # study A: compile, 410 fit tasks, comparison
+bash slurm/submit.sh A n05            # study A: 410 tasks (41 combinations x 10 reps)
+bash slurm/submit.sh B n05            # study B: 210 tasks (42 combinations x 5 reps)
 ```
 
-`slurm/submit_A.sh` only submits three jobs chained by dependencies
-(`slurm/compile.sh`, `slurm/recovery.sh A 10` as an array of 410 tasks,
-`slurm/compare.sh A 10`), and keeps the given Calcul node free. It appends the
-job numbers and the md5 sums of the scripts and Stan files to `submissions.log`.
-
-Study B, step by step:
-
-```bash
-sbatch slurm/compile.sh
-sbatch --array=1-210 slurm/recovery.sh B 5      # 42 combinations x 5 reps
-sbatch slurm/compare.sh B 5                     # when the fits are done
-```
+`slurm/submit.sh` only submits three jobs chained by dependencies
+(`slurm/compile.sh`; `slurm/recovery.sh <study> <reps>` as an array; 
+`slurm/compare.sh <study> <reps>`), and keeps the given Calcul node free. It
+appends the job numbers and the md5 sums of the scripts and Stan files to
+`submissions.log`.
 
 **3. Complete the missing fits, if any.** A job whose LOO files all exist is
-skipped, so failed or interrupted tasks can be resubmitted; their numbers are
-given by `Rscript R/recovery_fit.R --study=B --list=yes`. For example:
+skipped, so `bash slurm/submit.sh <study> <node>` completes an interrupted
+study. To resubmit only some tasks (their numbers are given by
+`Rscript R/recovery_fit.R --study=B --list=yes`):
 
 ```bash
 jid=$(sbatch --parsable --array=32,34,36 slurm/recovery.sh B 5)
@@ -113,7 +131,8 @@ increasing the number of repetitions keeps the existing data sets.
 rsync -av cluster:reliable_info_bias/model_recovery_cluster/results/ results/
 ```
 
-**5. Additional analyses** (on the Mac, from `model_recovery_cluster/`):
+**5. Additional analyses** (on the Mac, from `model_recovery_cluster/`; the
+first time, `Rscript -e 'renv::restore()'`):
 
 ```bash
 Rscript R/recovery_extra.R --study=A --n_reps=10
@@ -144,8 +163,7 @@ study A (410 jobs) and 300 to 600 job-hours for study B (210 jobs).
 | `loo/<job>_fitted-<model>.rds` | PSIS-LOO object of each fit |
 | `summary/<job>_fitted-<model>.rds` | Convergence (max R-hat, min ESS, divergences), posterior summaries of the population and subject parameters, run time |
 | `truth/<job>.rds` | Generating parameters (population and subjects) and simulated choices |
-| `compare/` | Written by `R/recovery_compare.R` (see below) |
-| `extra/` | Written by `R/recovery_extra.R` (see below) |
+| `compare/` | Written by `R/recovery_compare.R` and `R/recovery_extra.R` (see below) |
 
 The fits themselves are not kept (each would take several hundred MB).
 
@@ -165,18 +183,18 @@ The fits themselves are not kept (each would take several hundred MB).
 A data set is excluded if one of its fits has max R-hat of 1.1 or more, or 50
 divergences or more.
 
-`R/recovery_extra.R` writes, in `results/<study>/extra/`:
+`R/recovery_extra.R` writes, in `results/<study>/compare/`:
 
-- `pairwise.csv`: for each complete data set, the true population values, the
+- `extra_pairwise.csv`: for each complete data set, the true population values, the
   winner, and the ELPD difference (with its SE) of selected pairs of models
   (A: DL-D, DL-L, DL-S; B: DOL-DO, OL-DO, OL-O, OL-PL, DOL-DPL);
-- `real.csv`: the same differences on the real data (Exp 12 for A, Exp 13 for B);
-- `gaps_by_combo.csv`: mean differences by generating model and grid combination;
-- `calibration.csv`: proportion of simulated data sets whose difference is at
+- `extra_real.csv`: the same differences on the real data (Exp 12 for A, Exp 13 for B);
+- `extra_gaps_by_combo.csv`: mean differences by generating model and grid combination;
+- `extra_calibration.csv`: proportion of simulated data sets whose difference is at
   least as large as the real one;
-- `fits.csv`, `recovery_population.csv`: ELPD, convergence and population
+- `extra_fits.csv`, `extra_recovery_population.csv`: ELPD, convergence and population
   medians of each fit; true and recovered base-rate parameters;
-- `gaps.png`, `gaps_grid.png` (A), `recovery.png`.
+- `extra_gaps.png`, `extra_gaps_grid.png` (A), `extra_recovery.png`.
 
 Abbreviations: D distortion, L learning, DL distortion_learning,
 S distortion_learning_smooth, O offset, DO distortion_offset, OL offset_learning,
