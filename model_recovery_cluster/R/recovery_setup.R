@@ -2,13 +2,21 @@
 ## population values, job grid, simulation. Sourced by recovery_fit.R and
 ## recovery_compare.R.
 ##
-## Two studies, with the real designs:
+## Four studies, with the real designs. A and B: population medians of the
+## base-rate parameters on a grid. A12 and B13: all population parameters drawn,
+## for each data set, from the posterior of the generating model fitted to the
+## real data (data/posterior_exp12.rds, data/posterior_exp13.rds, written by
+## R/extract_posterior.R).
+##
 ##   A: no instruction (design of Exp 12, 26 subjects, 240 trials).
 ##      Models: ideal_learner, distortion, learning, distortion_learning,
 ##      distortion_learning_smooth.
 ##   B: instruction (design of Exp 13, 49 subjects: 25 True, 24 Deceptive).
 ##      Models: offset, distortion_offset, offset_learning, prior_learning,
 ##      distortion_offset_learning, distortion_prior_learning.
+##   A12: design and models of A, posterior of the fits to Exp 12.
+##   B13: design of B; models distortion_offset, offset_learning,
+##      prior_learning, distortion_offset_learning; posterior of the fits to Exp 13.
 ## Model names and flags are those of R/fit_model.R (delta = 1 in all models).
 
 ## Command-line arguments of the form --key=value
@@ -56,7 +64,15 @@ studies <- list(
   B = list(design = "data/design_exp13.rds",
            models = c("offset", "distortion_offset", "offset_learning", "prior_learning",
                       "distortion_offset_learning", "distortion_prior_learning"),
-           adapt_delta = 0.99)
+           adapt_delta = 0.99),
+  A12 = list(design = "data/design_exp12.rds",
+             models = c("ideal_learner", "distortion", "learning", "distortion_learning",
+                        "distortion_learning_smooth"),
+             adapt_delta = 0.95, posterior = "data/posterior_exp12.rds"),
+  B13 = list(design = "data/design_exp13.rds",
+             models = c("distortion_offset", "offset_learning", "prior_learning",
+                        "distortion_offset_learning"),
+             adapt_delta = 0.99, posterior = "data/posterior_exp13.rds")
 )
 
 ##################################################
@@ -81,9 +97,10 @@ free_params <- function(model) {
 }
 
 ## All parameter combinations of a model in a study (one row per combination)
+## (studies drawn from a posterior: a single combination per model)
 model_grid <- function(study, model) {
   fp <- free_params(model)
-  if (length(fp) == 0) return(data.frame(none = NA))
+  if (length(fp) == 0 || !is.null(studies[[study]]$posterior)) return(data.frame(none = NA))
   expand.grid(grid_values[[study]][fp], KEEP.OUT.ATTRS = FALSE)
 }
 
@@ -133,6 +150,7 @@ job_name <- function(study, generating, combo, rep) {
 ##   kappa = exp(.), V0 = inv_logit(.), each of the form mu + sigma * z.
 
 simulate_params <- function(study, generating, combo, N) {
+  if (!is.null(studies[[study]]$posterior)) return(simulate_params_posterior(study, generating, N))
   ps <- pop_samples[[study]]
   z <- matrix(rnorm(N * 3), N, 3)
   p <- data.frame(alpha = exp(ps$mu[1] + ps$sigma[1] * z[, 1]),
@@ -150,6 +168,29 @@ simulate_params <- function(study, generating, combo, N) {
     x <- m + sigma_base[[q]] * rnorm(N)
     p[[q]] <- switch(q, alpha0 = exp(x), kappa = exp(x), V0 = plogis(x), beta0 = x)
     pop[[q]] <- switch(q, alpha0 = exp(m), kappa = exp(m), V0 = plogis(m), beta0 = m)
+  }
+  list(subjects = p, population = pop)
+}
+
+## Studies A12 and B13: one draw of the population parameters (medians and
+## standard deviations on the sampling scale) from the posterior of the
+## generating model fitted to the real data; subjects drawn from that population
+simulate_params_posterior <- function(study, generating, N) {
+  post <- readRDS(studies[[study]]$posterior)[[generating]]
+  d <- post[sample(nrow(post), 1), ]
+  x <- function(mu, sigma) mu + sigma * rnorm(N)
+  p <- data.frame(alpha = exp(x(d[["mu_pr[1]"]], d[["sigma_pr[1]"]])),
+                  beta = x(d[["mu_pr[2]"]], d[["sigma_pr[2]"]]),
+                  lambda = pnorm(x(d[["mu_pr[3]"]], d[["sigma_pr[3]"]])),
+                  alpha0 = 1, beta0 = 0, kappa = 1, V0 = 0.5)
+  pop <- c(alpha = exp(d[["mu_pr[1]"]]), beta = d[["mu_pr[2]"]], lambda = pnorm(d[["mu_pr[3]"]]),
+           alpha0 = 1, beta0 = 0, kappa = 1, V0 = 0.5)
+  for (q in free_params(generating)) {
+    nm <- c(alpha0 = "a0", beta0 = "b0", kappa = "k", V0 = "v")[[q]]
+    mu <- d[[paste0("mu_", nm, "[1]")]]
+    tr <- switch(q, alpha0 = exp, kappa = exp, V0 = plogis, beta0 = identity)
+    p[[q]] <- tr(x(mu, d[[paste0("sigma_", nm, "[1]")]]))
+    pop[[q]] <- tr(mu)
   }
   list(subjects = p, population = pop)
 }

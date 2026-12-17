@@ -53,7 +53,7 @@ cat("Job", opt$job_id, "of", nrow(jobs), ":", name, "\n")
 ## Seeds depend only on the job identity (not on job_id), so that changing
 ## n_reps does not change the existing data sets
 key <- match(job$generating, names(model_flags)) * 1e4 + job$combo * 100 + job$rep +
-  if (study == "B") 5e5 else 0
+  c(A = 0, B = 5e5, A12 = 1e6, B13 = 1.5e6)[[study]]
 set.seed((key * 9973) %% 2147483647)
 design <- readRDS(S$design)
 truth <- simulate_params(study, job$generating, job$combo, design$N)
