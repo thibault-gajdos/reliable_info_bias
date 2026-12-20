@@ -242,7 +242,8 @@ if (nrow(rp) > 0) {
   g3 <- ggplot(rp, aes(t, r)) + geom_abline(colour = "grey60") +
     geom_point(aes(colour = factor(kappa_grid)), size = 1.3, alpha = 0.8) +
     facet_wrap(~ panel, scales = "free") +
-    scale_colour_viridis_d(name = expression(kappa * " (grid)")) +
+    scale_colour_viridis_d(name = if (is.null(S$posterior)) expression(kappa * " (grid)") else
+                             expression(kappa * " (true, rounded)")) +
     labs(x = "True population median", y = "Recovered population median (posterior median)",
          title = sprintf("Study %s: recovery of the base-rate parameters (generating model fitted to its own data)", study)) + th
   ggsave(file.path(out, "extra_recovery.png"), g3, width = 11, height = 7.5, dpi = 200)
