@@ -1,0 +1,5 @@
+"","distortion_offset","offset_learning","prior_learning","distortion_offset_learning"
+"distortion_offset",0.5,0.15,0,0.35
+"offset_learning",0,0.8,0.05,0.15
+"prior_learning",0,0.05,0.95,0
+"distortion_offset_learning",0.2,0.4,0.05,0.35

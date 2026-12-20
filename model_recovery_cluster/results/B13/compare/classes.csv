@@ -1,0 +1,13 @@
+"generating","class","n","proportion"
+"distortion_offset","misattributed",1,0.05
+"distortion_offset","retrieved",2,0.1
+"distortion_offset","tie",17,0.85
+"offset_learning","misattributed",0,0
+"offset_learning","retrieved",4,0.2
+"offset_learning","tie",16,0.8
+"prior_learning","misattributed",0,0
+"prior_learning","retrieved",0,0
+"prior_learning","tie",20,1
+"distortion_offset_learning","misattributed",0,0
+"distortion_offset_learning","retrieved",0,0
+"distortion_offset_learning","tie",20,1

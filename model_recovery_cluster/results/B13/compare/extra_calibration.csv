@@ -1,0 +1,13 @@
+"generating","pair","real","n","median_diff","p_at_least_real"
+"distortion_offset","DOL-DO",3.1382391932353,20,-0.080956506663224,0.05
+"distortion_offset","OL-DO",3.58614555127321,20,-2.21928412184366,0.05
+"distortion_offset","OL-PL",2.14918996305737,20,1.64568685216441,0.45
+"distortion_offset_learning","DOL-DO",3.1382391932353,20,0.759165017460198,0.35
+"distortion_offset_learning","OL-DO",3.58614555127321,20,1.2811372416679,0.35
+"distortion_offset_learning","OL-PL",2.14918996305737,20,2.9531869285066,0.6
+"offset_learning","DOL-DO",3.1382391932353,20,4.22005130735228,0.6
+"offset_learning","OL-DO",3.58614555127321,20,5.01847494371692,0.75
+"offset_learning","OL-PL",2.14918996305737,20,6.05152171409155,0.85
+"prior_learning","DOL-DO",3.1382391932353,20,1.20774288448625,0.15
+"prior_learning","OL-DO",3.58614555127321,20,1.83439310898831,0.2
+"prior_learning","OL-PL",2.14918996305737,20,-3.92761538988793,0

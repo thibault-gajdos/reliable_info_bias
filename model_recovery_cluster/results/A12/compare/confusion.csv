@@ -1,0 +1,6 @@
+"","ideal_learner","distortion","learning","distortion_learning","distortion_learning_smooth"
+"ideal_learner",0.733333333333333,0.1,0.166666666666667,0,0
+"distortion",0,0.666666666666667,0.0333333333333333,0.2,0.1
+"learning",0,0.0333333333333333,0.6,0.166666666666667,0.2
+"distortion_learning",0,0,0.0666666666666667,0.633333333333333,0.3
+"distortion_learning_smooth",0,0,0,0.466666666666667,0.533333333333333
